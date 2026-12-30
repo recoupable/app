@@ -1,6 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Clock } from "lucide-react";
-import Link from "next/link";
 
 export function SmsPrivacyConsent() {
   return (
@@ -30,19 +29,21 @@ export function SmsPrivacyConsent() {
           <p className="text-xs text-muted-foreground mb-2">
             For more information, please review our:
           </p>
+          {/* Plain anchors: these redirect to another site, and next/link would
+              first try, and fail, to fetch that site as app data. */}
           <div className="flex gap-4">
-            <Link
+            <a
               href="/terms"
               className="text-xs text-blue-600 hover:text-blue-800 underline"
             >
               Terms of Service
-            </Link>
-            <Link
+            </a>
+            <a
               href="/privacy"
               className="text-xs text-blue-600 hover:text-blue-800 underline"
             >
               Privacy Policy
-            </Link>
+            </a>
           </div>
         </div>
       </CardContent>

@@ -26,7 +26,7 @@ const nextConfig = {
   // Config redirects rather than `redirect()` page components: Next prerenders
   // such a page and ships the redirect in its RSC payload, so the old URL
   // answers HTTP 200 to any non-JS client (crawler, link previewer, curl) and
-  // only redirects once React hydrates. These are real 308s at the edge, and
+  // only redirects once React hydrates. These are real 3xx at the edge, and
   // they leave no page files behind to forget to delete.
   redirects() {
     return [
@@ -39,6 +39,18 @@ const nextConfig = {
         source: "/onboarding/roster",
         destination: "/setup/artists",
         permanent: true,
+      },
+      // Legal pages live on the marketing site. Temporary (307) on purpose:
+      // browsers keep a 308 indefinitely, and these URLs have moved before.
+      {
+        source: "/privacy",
+        destination: "https://recoupable.dev/privacy-policy",
+        permanent: false,
+      },
+      {
+        source: "/terms",
+        destination: "https://recoupable.dev/terms-of-use",
+        permanent: false,
       },
     ];
   },
