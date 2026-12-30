@@ -1,3 +1,4 @@
+import { getStaleStreamSongs } from "./getStaleStreamSongs";
 import type { StreamHistory } from "./streamTypes";
 
 /**
@@ -11,15 +12,12 @@ export function getArrivedStreamSongs(
   watched: readonly string[],
 ) {
   if (!watched.length || !coverage || typeof coverage !== "object") return [];
-  const attempts = new Map(Object.entries(coverage));
   const songs = new Set(watched);
-  const recordings = history.recordings.filter(({ isrc }) => songs.has(isrc));
-  if (!recordings.every(({ isrc }) => attempts.has(isrc))) return [];
-  return recordings
-    .filter(
-      ({ isrc, latest_attempt }) =>
-        latest_attempt !== undefined &&
-        JSON.stringify(attempts.get(isrc)) !== JSON.stringify(latest_attempt),
-    )
-    .map(({ isrc }) => isrc);
+  const attempted = history.recordings.every(
+    ({ isrc }) => !songs.has(isrc) || isrc in coverage,
+  );
+  if (!attempted) return [];
+  return getStaleStreamSongs(history, coverage).filter((isrc) =>
+    songs.has(isrc),
+  );
 }

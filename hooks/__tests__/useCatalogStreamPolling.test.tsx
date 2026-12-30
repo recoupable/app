@@ -27,6 +27,7 @@ beforeEach(() => {
   source.history.mockImplementation(async () => ({
     catalog_id: "a",
     version: ++version,
+    recordings: [],
   }));
 });
 it("bounds a run that never finishes to 100 checks over an hour", async () => {
@@ -67,15 +68,18 @@ it("shows the finished history of a run that outlasts the first five minutes", a
   expect(result.current.history).toMatchObject({ version: 2 });
   expect(vi.getTimerCount()).toBe(0);
 });
-it("still refreshes after a minute when the API omits coverage", async () => {
-  source.request.mockResolvedValue({
-    ...tracking("a"),
-    latest_run: { status: "running", finished_at: null },
-  });
-  start();
-  await advance(60000);
-  expect(source.history).toHaveBeenCalledTimes(2);
-});
+it.each([undefined, null])(
+  "still refreshes after a minute when coverage is %s",
+  async (coverage) => {
+    source.request.mockResolvedValue({
+      ...tracking("a"),
+      latest_run: { status: "running", finished_at: null, coverage },
+    });
+    start();
+    await advance(60000);
+    expect(source.history).toHaveBeenCalledTimes(2);
+  },
+);
 it.each(["complete", "partial", "failed", "cancelled"])(
   "reads history after the status reports %s, then stops",
   async (status) => {

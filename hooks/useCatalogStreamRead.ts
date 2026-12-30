@@ -2,6 +2,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { getReleaseStreamHistory } from "@/lib/releases/getReleaseStreamHistory";
 import { getArrivedStreamSongs } from "@/lib/releases/getArrivedStreamSongs";
+import { getStaleStreamSongs } from "@/lib/releases/getStaleStreamSongs";
 import { getStreamPollDelay } from "@/lib/releases/getStreamPollDelay";
 import { getStreamPeriod } from "@/lib/releases/getStreamPeriod";
 import { refreshStreamRecordings } from "@/lib/releases/refreshStreamRecordings";
@@ -96,7 +97,7 @@ export function useCatalogStreamRead(
         // The API adds a song to coverage in the same write as its streams.
         const progress = JSON.stringify([period.since, run?.coverage]);
         const progressDue =
-          (run?.coverage === undefined || progress !== historyProgress) &&
+          ((run?.coverage ?? null) === null || progress !== historyProgress) &&
           Date.now() - historyReadAt >= reloadGap;
         // Read after the status, so a settled run never leaves out its last songs.
         let fullRead = !history || !running || lastPoll || progressDue;
@@ -120,8 +121,13 @@ export function useCatalogStreamRead(
           nextHistory = await readHistory();
           reloadGap *= 2;
         }
+        // The first load reads both at once, so its history can miss the newest songs.
+        const behind =
+          !history &&
+          getStaleStreamSongs(nextHistory!, run?.coverage).length > 0;
+        if (behind && !running) nextHistory = await readHistory();
         if (controller.signal.aborted) return;
-        if (fullRead) historyProgress = progress;
+        if (fullRead && !behind) historyProgress = progress;
         history = nextHistory;
         setRead({ key, history, tracking, error: "", loading: false });
         collecting = running;

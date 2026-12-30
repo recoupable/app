@@ -14,11 +14,13 @@ let collected: number;
 let status: string;
 let calls: string[];
 let fail: (path: string) => Response | null;
+let onStatus: () => void;
 const attempt = (index: number) =>
   index < collected ? { state: "complete", hash: `h${index}` } : null;
 const respond = (url: URL) => {
   if (url.pathname.endsWith("/stream-tracking")) {
     calls.push("status");
+    onStatus();
     return {
       catalog_id: "a",
       tracking: { enabled: true },
@@ -81,6 +83,7 @@ beforeEach(() => {
   status = "running";
   calls = [];
   fail = () => null;
+  onStatus = () => {};
   vi.stubGlobal("fetch", async (url: string) => {
     const failure = fail(url);
     return failure ?? Response.json(respond(new URL(url, "http://api")));
@@ -187,6 +190,37 @@ it("reads everything once, not the selection as well, when the run settles", asy
   calls = [];
   await advance(10000);
   expect(calls).toEqual(["status", "page1", "page2", "page3"]);
+});
+it("reads history again when a run settled during the first load", async () => {
+  // The first load reads pages and status together; the status answers last.
+  onStatus = () => {
+    collected = SONGS;
+    status = "complete";
+  };
+  const { result, shown } = start([]);
+  await advance(0);
+  expect(result.current.tracking?.latest_run?.status).toBe("complete");
+  expect(shown(0)).toBe(true);
+  expect(shown(59)).toBe(true);
+  expect(calls.filter((call) => call === "page1")).toHaveLength(2);
+  expect(vi.getTimerCount()).toBe(0);
+});
+it("does not read history twice when the first load is already complete", async () => {
+  collected = SONGS;
+  status = "complete";
+  start([]);
+  await advance(0);
+  expect(calls.filter((call) => call === "page1")).toHaveLength(1);
+});
+it("still reloads mid-run when a song arrived during the first load", async () => {
+  onStatus = () => {
+    collected = 1;
+  };
+  const { shown } = start([]);
+  await advance(0);
+  expect(shown(0)).toBe(false);
+  await advance(60000);
+  expect(shown(0)).toBe(true);
 });
 it("stops requests when it unmounts", async () => {
   const { unmount } = start([isrc(0)]);
