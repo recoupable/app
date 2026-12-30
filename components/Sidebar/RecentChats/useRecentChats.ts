@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useParams } from "next/navigation";
 import useClickChat from "@/hooks/useClickChat";
 import { useConversationsProvider } from "@/providers/ConversationsProvider";
@@ -55,8 +61,9 @@ export const useRecentChats = ({ toggleModal }: UseRecentChatsParams) => {
 
   // Row callbacks read the newest values from here, so they keep one identity
   // and memoised rows are not re-rendered when the list or its parent changes.
+  // A layout effect, so a click right after a change never sees the old list.
   const latestRef = useRef({ conversations, handleClick, toggleModal });
-  useEffect(() => {
+  useLayoutEffect(() => {
     latestRef.current = { conversations, handleClick, toggleModal };
   }, [conversations, handleClick, toggleModal]);
 

@@ -174,6 +174,35 @@ describe("RecentChats", () => {
     expect(selectedIndexes(6)).toEqual([0, 2]);
   });
 
+  it("uses the new order for a click that lands as the list changes", async () => {
+    let showNewOrder = () => {};
+    const Host = () => {
+      const [, setVersion] = React.useState(0);
+      showNewOrder = () => setVersion((version) => version + 1);
+      return <RecentChats toggleModal={toggleModal} />;
+    };
+    render(<Host />);
+    fireEvent.click(chat(1), { shiftKey: true });
+    const [c0, c1, c2, c3, c4, c5] = makeChats(6);
+    state.conversations = [c5, c3, c1, c0, c2, c4];
+
+    // Outside `act`, React runs passive effects in a later task, as it does in
+    // a browser. The observer clicks after the new rows appear but before that.
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    await new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        fireEvent.click(chat(4), { shiftKey: true });
+        resolve();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      showNewOrder();
+    });
+    vi.unstubAllGlobals();
+
+    await waitFor(() => expect(selectedIndexes(6)).toEqual([0, 1, 2, 4]));
+  });
+
   it("deletes every selected chat, including the last of a long list", async () => {
     state.conversations = makeChats(300);
     render(<RecentChats toggleModal={toggleModal} />);
