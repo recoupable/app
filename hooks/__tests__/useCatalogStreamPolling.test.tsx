@@ -29,15 +29,17 @@ beforeEach(() => {
     version: ++version,
   }));
 });
-it("bounds polling and reads history only at the start and the cap without progress", async () => {
+it("bounds a run that never finishes to 100 checks over an hour", async () => {
   source.request.mockResolvedValue(tracking("a", "queued"));
   start();
-  await advance(600000);
-  expect(source.request).toHaveBeenCalledTimes(30);
+  await advance(300000);
+  expect(source.request).toHaveBeenCalledTimes(31);
+  await advance(86400000);
+  expect(source.request).toHaveBeenCalledTimes(100);
   expect(source.history).toHaveBeenCalledTimes(2);
   expect(vi.getTimerCount()).toBe(0);
 });
-it("shows songs that arrive mid-run at most once a minute", async () => {
+it("spaces full mid-run reloads further apart so a long run stays bounded", async () => {
   let collected = 0;
   source.request.mockImplementation(async () =>
     tracking("a", "running", collected++),
@@ -47,11 +49,25 @@ it("shows songs that arrive mid-run at most once a minute", async () => {
   expect(source.history).toHaveBeenCalledTimes(1);
   await advance(10000);
   expect(source.history).toHaveBeenCalledTimes(2);
-  await advance(600000);
-  expect(source.request).toHaveBeenCalledTimes(30);
-  expect(source.history).toHaveBeenCalledTimes(6);
+  await advance(110000);
+  expect(source.history).toHaveBeenCalledTimes(2);
+  await advance(10000);
+  expect(source.history).toHaveBeenCalledTimes(3);
+  await advance(86400000);
+  expect(source.request).toHaveBeenCalledTimes(100);
+  expect(source.history).toHaveBeenCalledTimes(7);
 });
-it("still refreshes once a minute when the API omits coverage", async () => {
+it("shows the finished history of a run that outlasts the first five minutes", async () => {
+  source.request.mockResolvedValue(tracking("a", "running"));
+  const result = start();
+  await advance(1255000);
+  source.request.mockResolvedValue(tracking("a", "complete", 1));
+  await advance(60000);
+  expect(result.current.tracking?.latest_run?.status).toBe("complete");
+  expect(result.current.history).toMatchObject({ version: 2 });
+  expect(vi.getTimerCount()).toBe(0);
+});
+it("still refreshes after a minute when the API omits coverage", async () => {
   source.request.mockResolvedValue({
     ...tracking("a"),
     latest_run: { status: "running", finished_at: null },

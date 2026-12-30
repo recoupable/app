@@ -23,4 +23,5 @@ export const data = {
   enable: vi.fn(),
   retryCatalogs: vi.fn(),
   refresh: vi.fn(),
+  watchSongs: vi.fn(),
 };

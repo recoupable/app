@@ -26,6 +26,10 @@ export function useReleaseStreams(
     setSince(start);
     updateDays(length);
   };
+  const watchedSongs = useRef<readonly string[]>([]);
+  const watchSongs = useCallback((isrcs: readonly string[]) => {
+    watchedSongs.current = isrcs;
+  }, []);
   const [reload, setReload] = useState(0);
   const [enabling, setEnabling] = useState(false);
   const [mutationError, setMutationError] = useState("");
@@ -47,6 +51,7 @@ export function useReleaseStreams(
     reload,
     getToken,
     since,
+    watchedSongs,
   );
   const selectCatalog = (id: string) => {
     if (enabling) return;
@@ -96,6 +101,7 @@ export function useReleaseStreams(
     enabling,
     mutationError,
     enable,
+    watchSongs,
     retryCatalogs: choices.retryCatalogs,
     refresh: () => setReload((value) => value + 1),
   };

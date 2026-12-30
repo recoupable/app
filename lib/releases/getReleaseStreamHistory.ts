@@ -1,5 +1,4 @@
-import { requestStreamData } from "./requestStreamData";
-import { streamHistorySchema } from "./streamTypes";
+import { getReleaseStreamPage, STREAM_PAGE_SIZE } from "./getReleaseStreamPage";
 
 /** Fetch every catalog page within the 250-recording tracking scope; never sum a truncated page. */
 export async function getReleaseStreamHistory(
@@ -8,35 +7,17 @@ export async function getReleaseStreamHistory(
   getAccessToken: () => Promise<string | null>,
   signal: AbortSignal,
 ) {
-  const read = async (page: number) => {
-    const query = new URLSearchParams({
-      since: period.since,
-      days: String(period.days),
-      page: String(page),
-      limit: "25",
-    });
-    const result = streamHistorySchema.parse(
-      await requestStreamData(
-        `catalogs/${encodeURIComponent(catalogId)}/streams?${query}`,
-        getAccessToken,
-        signal,
-      ),
-    );
-    if (
-      result.catalog_id !== catalogId ||
-      result.pagination.page !== page ||
-      result.periods.current.start !== period.since ||
-      result.periods.days !== period.days
-    )
-      throw new Error("Stream response did not match this catalog and period.");
-    return result;
-  };
+  const read = (page: number) =>
+    getReleaseStreamPage(catalogId, period, page, getAccessToken, signal);
   const first = await read(1);
   if (first.pagination.total_count > 250)
     throw new Error(
       "Charts currently support catalogs with up to 250 recordings.",
     );
-  const pages = Math.max(1, Math.ceil(first.pagination.total_count / 25));
+  const pages = Math.max(
+    1,
+    Math.ceil(first.pagination.total_count / STREAM_PAGE_SIZE),
+  );
   const results = [first];
   for (let page = 2; page <= pages; page += 3) {
     results.push(

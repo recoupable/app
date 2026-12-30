@@ -16,6 +16,7 @@ export const streamRecordingSchema = z.object({
   provider_recording_id: z.string().nullable(),
   retrieved_at: z.string().nullable(),
   state: z.string(),
+  latest_attempt: z.unknown().optional(),
   days: z.array(z.object({ date, streams: count.nullable() })),
 });
 export const streamHistorySchema = z
