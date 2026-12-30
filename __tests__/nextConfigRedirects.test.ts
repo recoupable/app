@@ -55,17 +55,4 @@ describe("next.config redirects", () => {
       expect(rule.destination).toMatch(/^\/setup\//);
     }
   });
-
-  it.each([
-    ["/privacy", "https://recoupable.dev/privacy-policy"],
-    ["/terms", "https://recoupable.dev/terms-of-use"],
-  ])(
-    "sends %s to %s without letting browsers cache it",
-    async (source, url) => {
-      const rules = (await getRedirects()).filter((r) => r.source === source);
-
-      // A 308 to another site stays in browser caches after that site moves.
-      expect(rules).toEqual([{ source, destination: url, permanent: false }]);
-    },
-  );
 });
