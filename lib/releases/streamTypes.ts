@@ -53,7 +53,11 @@ export const streamTrackingSchema = z.object({
   catalog_id: z.string(),
   tracking: z.object({ enabled: z.boolean() }).nullable(),
   latest_run: z
-    .object({ status: z.string(), finished_at: z.string().nullable() })
+    .object({
+      status: z.string(),
+      finished_at: z.string().nullable(),
+      coverage: z.unknown().optional(),
+    })
     .nullable(),
 });
 export type StreamRecording = z.infer<typeof streamRecordingSchema>;

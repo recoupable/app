@@ -14,10 +14,19 @@ vi.mock("@/lib/releases/getReleaseStreamHistory", () => ({
 vi.mock("@/lib/releases/requestStreamData", () => ({
   requestStreamData: source.request,
 }));
-export const tracking = (id: string, status = "complete") => ({
+export const tracking = (id: string, status = "complete", collected = 0) => ({
   catalog_id: id,
   tracking: { enabled: true },
-  latest_run: { status, finished_at: null },
+  latest_run: {
+    status,
+    finished_at: null,
+    coverage: Object.fromEntries(
+      Array.from({ length: collected }, (_, i) => [
+        `ISRC${i}`,
+        { state: "complete" },
+      ]),
+    ),
+  },
 });
 afterEach(() => {
   cleanup();

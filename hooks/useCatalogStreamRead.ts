@@ -8,7 +8,15 @@ import {
   type StreamHistory,
   type StreamTracking,
 } from "@/lib/releases/streamTypes";
-/** Saved history only; bounded polling never starts provider collection. */
+const MAX_POLLS = 30;
+const POLL_MS = 10000;
+const RETRY_MS = 20000;
+const PROGRESS_RELOAD_MS = 60000;
+/**
+ * Saved history only; bounded polling never starts provider collection.
+ * Polls read the small run status. The full history is read again when the run
+ * settles, at the last poll, and at most once a minute while songs arrive.
+ */
 export function useCatalogStreamRead(
   catalogId: string,
   days: number,
@@ -34,34 +42,66 @@ export function useCatalogStreamRead(
     let timer: ReturnType<typeof setTimeout> | undefined;
     let attempts = 0;
     let collecting = false;
+    let paused = false;
+    let history: StreamHistory | null = null;
+    let historyProgress = "";
+    let historyReadAt = 0;
     const load = async () => {
-      if (++attempts > 30 || controller.signal.aborted) return;
-      if (attempts > 1 && document.hidden) {
-        timer = setTimeout(load, 10000);
+      if (controller.signal.aborted) return;
+      if (attempts > 0 && document.hidden) {
+        paused = true;
         return;
       }
-      try {
-        const [history, tracking] = await Promise.all([
-          getReleaseStreamHistory(
-            catalogId,
-            getStreamPeriod(days, new Date(), since),
-            getAccessToken,
-            controller.signal,
-          ),
-          requestStreamData(
+      const lastPoll = ++attempts === MAX_POLLS;
+      const period = getStreamPeriod(days, new Date(), since);
+      const readHistory = async () => {
+        const startedAt = Date.now();
+        const result = await getReleaseStreamHistory(
+          catalogId,
+          period,
+          getAccessToken,
+          controller.signal,
+        );
+        historyReadAt = startedAt;
+        return result;
+      };
+      const readTracking = async () => {
+        const result = streamTrackingSchema.parse(
+          await requestStreamData(
             `catalogs/${encodeURIComponent(catalogId)}/stream-tracking`,
             getAccessToken,
             controller.signal,
-          ).then((result) => streamTrackingSchema.parse(result)),
-        ]);
-        if (tracking.catalog_id !== catalogId)
-          throw new Error("Unexpected catalog response");
-        if (controller.signal.aborted) return;
-        setRead({ key, history, tracking, error: "", loading: false });
-        collecting = ["queued", "running"].includes(
-          tracking.latest_run?.status ?? "",
+          ),
         );
-        if (collecting) timer = setTimeout(load, 10000);
+        if (result.catalog_id !== catalogId)
+          throw new Error("Unexpected catalog response");
+        return result;
+      };
+      try {
+        let tracking: StreamTracking;
+        let nextHistory = history;
+        if (nextHistory) tracking = await readTracking();
+        else
+          [nextHistory, tracking] = await Promise.all([
+            readHistory(),
+            readTracking(),
+          ]);
+        const run = tracking.latest_run;
+        const running = ["queued", "running"].includes(run?.status ?? "");
+        // The API adds a song to coverage in the same write as its streams.
+        const progress = JSON.stringify([period.since, run?.coverage]);
+        const progressDue =
+          (run?.coverage === undefined || progress !== historyProgress) &&
+          Date.now() - historyReadAt >= PROGRESS_RELOAD_MS;
+        // Read after the status, so a settled run never leaves out its last songs.
+        if (history && (!running || lastPoll || progressDue))
+          nextHistory = await readHistory();
+        if (controller.signal.aborted) return;
+        if (nextHistory !== history) historyProgress = progress;
+        history = nextHistory;
+        setRead({ key, history, tracking, error: "", loading: false });
+        collecting = running;
+        if (collecting && !lastPoll) timer = setTimeout(load, POLL_MS);
       } catch (error) {
         if (controller.signal.aborted) return;
         const retryable =
@@ -79,11 +119,18 @@ export function useCatalogStreamRead(
               : "Could not load streams. Please retry.",
           loading: false,
         }));
-        if (retryable) timer = setTimeout(load, 20000);
+        if (retryable && !lastPoll) timer = setTimeout(load, RETRY_MS);
       }
     };
+    const resume = () => {
+      if (!paused || document.hidden) return;
+      paused = false;
+      void load();
+    };
+    document.addEventListener("visibilitychange", resume);
     void load();
     return () => {
+      document.removeEventListener("visibilitychange", resume);
       controller.abort();
       clearTimeout(timer);
     };
