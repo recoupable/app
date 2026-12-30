@@ -3,6 +3,7 @@ import type {
   HighlightOptions,
   HighlightResult,
 } from "@streamdown/code";
+import { createBoundedCache } from "./createBoundedCache";
 
 /**
  * Characters of highlighted source kept for instant re-display, about 3,000
@@ -14,11 +15,31 @@ const MAX_CACHED_CHARACTERS = 250_000;
 // clock so a hot reload of this file does not reuse earlier numbers.
 let requestId = Date.now();
 
-const cacheKey = ({ code, language, themes }: HighlightOptions) => {
-  const names = themes.map((theme) =>
-    typeof theme === "string" ? theme : theme.name,
-  );
-  return `${language}\0${names.join("\0")}\0${code}`;
+// JSON delimits itself, so no language or theme can run into the code. The code
+// comes last so that a longer version of a block starts with its earlier key.
+const cacheKey = ({ code, language, themes }: HighlightOptions) =>
+  JSON.stringify([language, themes]) + code;
+
+/** Whether the package kept the marker line and still caches this object. */
+const isOwnedAsExpected = (
+  result: HighlightResult,
+  cached: HighlightResult | null,
+  marker: string,
+) =>
+  result === cached &&
+  result.tokens.length > 1 &&
+  result.tokens
+    .at(-1)
+    ?.map(({ content }) => content)
+    .join("") === marker;
+
+/** Copies the result without its marker line, then empties the original. */
+const takeResult = (packageResult: HighlightResult): HighlightResult => {
+  const { tokens, fg, bg, themeName, rootStyle } = packageResult;
+  for (const property of Object.keys(packageResult)) {
+    Reflect.set(packageResult, property, undefined);
+  }
+  return { tokens: tokens.slice(0, -1), fg, bg, themeName, rootStyle };
 };
 
 /**
@@ -28,70 +49,46 @@ const cacheKey = ({ code, language, themes }: HighlightOptions) => {
  * the page. A streaming block produces a new version per update, so memory grows
  * with the square of its length. The package has no way to evict, but it hands
  * out the same object it caches, so we take the tokens and empty that object.
- * Its key per version stays and can pin that version's source text, which is
- * small next to the tokens.
+ * What stays is one short key and one empty object per highlight.
+ *
+ * If the package ever stops working that way, requests go to it untouched.
  */
 export function createBoundedCodePlugin(
   plugin: CodeHighlighterPlugin,
   maxCharacters = MAX_CACHED_CHARACTERS,
 ): CodeHighlighterPlugin {
-  // Map order doubles as recency: oldest first.
-  const cache = new Map<string, HighlightResult>();
-  let cachedCharacters = 0;
-
-  const drop = (key: string) => {
-    if (cache.delete(key)) cachedCharacters -= key.length;
-  };
-
-  const store = (key: string, result: HighlightResult) => {
-    for (const cachedKey of cache.keys()) {
-      // Same key, or an earlier version of this growing block.
-      if (key.startsWith(cachedKey)) drop(cachedKey);
-    }
-    cache.set(key, result);
-    cachedCharacters += key.length;
-    for (const cachedKey of cache.keys()) {
-      if (cachedCharacters <= maxCharacters || cachedKey === key) break;
-      drop(cachedKey);
-    }
-  };
+  const cache = createBoundedCache<HighlightResult>(maxCharacters);
+  let isUnexpected = false;
 
   return {
     ...plugin,
     highlight(options, callback) {
+      if (isUnexpected) return plugin.highlight(options, callback);
       const key = cacheKey(options);
       const cached = cache.get(key);
-      if (cached) {
-        cache.delete(key);
-        cache.set(key, cached);
-        return cached;
-      }
+      if (cached) return cached;
 
-      const take = (packageResult: HighlightResult) => {
-        const { tokens, fg, bg, themeName, rootStyle } = packageResult;
-        const result: HighlightResult = {
-          tokens: tokens.slice(0, -1),
-          fg,
-          bg,
-          themeName,
-          rootStyle,
-        };
-        for (const property of Object.keys(packageResult)) {
-          Reflect.deleteProperty(packageResult, property);
-        }
-        store(key, result);
-        return result;
+      const fallBack = () => {
+        isUnexpected = true;
+        return plugin.highlight(options, callback);
       };
-
-      // The extra last line makes each request unique, so the package never
-      // answers with an object emptied earlier. Grammars tokenize line by line
-      // from the top, so it cannot affect the lines before it.
-      const code = `${options.code}\n${requestId++}`;
-      const ready = plugin.highlight({ ...options, code }, (packageResult) => {
-        const result = take(packageResult);
+      // The marker line makes each request unique, so the package never answers
+      // with an object emptied earlier. Grammars tokenize line by line from the
+      // top, so it cannot affect the lines before it.
+      const marker = String(requestId++);
+      const request = { ...options, code: `${options.code}\n${marker}` };
+      const ready = plugin.highlight(request, (packageResult) => {
+        const packageCached = plugin.highlight(request);
+        if (!isOwnedAsExpected(packageResult, packageCached, marker)) {
+          const stockResult = fallBack();
+          if (stockResult) callback?.(stockResult);
+          return;
+        }
+        const result = takeResult(packageResult);
+        cache.set(key, result);
         callback?.(result);
       });
-      return ready ? take(ready) : null;
+      return ready ? fallBack() : null;
     },
   };
 }
