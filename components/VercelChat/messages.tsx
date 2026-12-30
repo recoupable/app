@@ -1,6 +1,6 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useCallback, useLayoutEffect, useRef } from "react";
 import { SpinnerIcon } from "./icons";
 import { Response } from "@/components/ai-elements/response";
 import {
@@ -13,6 +13,7 @@ import MessageFrame from "./MessageFrame";
 import { EnhancedReasoning } from "@/components/reasoning/EnhancedReasoning";
 import { cleanFileMentions } from "@/lib/chat/cleanFileMentions";
 import { useVercelChatContext } from "@/providers/VercelChatProvider";
+import { getSnapshotRenderKey } from "@/lib/intelligent-ui/chat/getSnapshotRenderKey";
 import { useCyclingText } from "@/hooks/useCyclingText";
 import {
   WORKSPACE_SETUP_MESSAGES,
@@ -38,7 +39,15 @@ interface MessagesProps {
 }
 
 const MessagesComponent = ({ children }: MessagesProps) => {
-  const { messages, status, workspaceStatus } = useVercelChatContext();
+  const { messages, status, workspaceStatus, reload, intelligentUI } =
+    useVercelChatContext();
+  // `reload` is rebuilt on every render and closes over the current messages.
+  // Hand each message one stable callback that always runs the latest version.
+  const latestReload = useRef(reload);
+  useLayoutEffect(() => {
+    latestReload.current = reload;
+  });
+  const retry = useCallback(() => latestReload.current(), []);
   // Until the first reasoning or text chunk lands, the assistant's frame holds
   // the reasoning shell in its final position, so the wait for a provisioning
   // sandbox and the "Thinking..." that follows read as one state (app#2052).
@@ -58,7 +67,15 @@ const MessagesComponent = ({ children }: MessagesProps) => {
       <ConversationContent className="flex flex-col gap-8 items-center w-full pt-6 pb-16 md:pt-8 md:pb-20">
         {children || null}
         {messages.map((message) => (
-          <Message key={message.id} message={message} />
+          <Message
+            key={message.id}
+            message={message}
+            status={status}
+            reload={retry}
+            isOwnStream={status === "streaming" && message.id === last.id}
+            intelligentUI={intelligentUI}
+            snapshotKey={getSnapshotRenderKey(message, intelligentUI)}
+          />
         ))}
 
         {(status === "submitted" || status === "streaming") &&
