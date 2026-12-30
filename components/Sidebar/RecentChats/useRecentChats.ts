@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import useClickChat from "@/hooks/useClickChat";
 import { useConversationsProvider } from "@/providers/ConversationsProvider";
@@ -18,7 +18,6 @@ export const useRecentChats = ({ toggleModal }: UseRecentChatsParams) => {
   const isMobile = useMobileDetection();
   const params = useParams();
 
-  const [hoveredChatId, setHoveredChatId] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [activeChatId, setActiveChatId] = useState<string | null>(
     typeof params?.chatId === "string" ? params.chatId : null,
@@ -50,35 +49,26 @@ export const useRecentChats = ({ toggleModal }: UseRecentChatsParams) => {
   }>({ type: null, chatRoom: null });
 
   const [selectedChatIds, setSelectedChatIds] = useState<Set<string>>(
-    new Set()
+    new Set(),
   );
-  const [lastClickedId, setLastClickedId] = useState<string | null>(null);
-  const [isShiftPressed, setIsShiftPressed] = useState(false);
+  const lastClickedIdRef = useRef<string | null>(null);
 
+  // Row callbacks read the newest values from here, so they keep one identity
+  // and memoised rows are not re-rendered when the list or its parent changes.
+  const latestRef = useRef({ conversations, handleClick, toggleModal });
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Shift") {
-        setIsShiftPressed(true);
-      }
-    };
-
-    const handleKeyUp = (event: KeyboardEvent) => {
-      if (event.key === "Shift") {
-        setIsShiftPressed(false);
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("keyup", handleKeyUp);
-
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("keyup", handleKeyUp);
-    };
-  }, []);
+    latestRef.current = { conversations, handleClick, toggleModal };
+  }, [conversations, handleClick, toggleModal]);
 
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  const registerButton = useCallback(
+    (roomId: string, element: HTMLButtonElement | null) => {
+      buttonRefs.current[roomId] = element;
+    },
+    [],
+  );
 
   useOutsideClick({
     menuRef,
@@ -87,13 +77,13 @@ export const useRecentChats = ({ toggleModal }: UseRecentChatsParams) => {
     onClose: () => setOpenMenuId(null),
   });
 
-  const openModal = (
-    type: "rename" | "delete",
-    chatRoom: Conversation
-  ) => {
-    setModalState({ type, chatRoom });
-    setOpenMenuId(null);
-  };
+  const openModal = useCallback(
+    (type: "rename" | "delete", chatRoom: Conversation) => {
+      setModalState({ type, chatRoom });
+      setOpenMenuId(null);
+    },
+    [],
+  );
 
   const closeModal = () => {
     setModalState({ type: null, chatRoom: null });
@@ -107,43 +97,49 @@ export const useRecentChats = ({ toggleModal }: UseRecentChatsParams) => {
     } catch (error) {
       console.error(
         `Error refreshing conversations after ${modalState.type}:`,
-        error
+        error,
       );
     }
   };
 
-  const handleChatSelection = (chatId: string, isShiftKey: boolean) => {
-    setSelectedChatIds((prev) => {
-      const newSelection = new Set(prev);
+  const handleChatSelection = useCallback(
+    (chatId: string, isShiftKey: boolean) => {
+      const { conversations } = latestRef.current;
+      const lastClickedId = lastClickedIdRef.current;
 
-      if (isShiftKey && lastClickedId) {
-        const chatIds = conversations.map(getChatRoomId);
-        const lastIndex = chatIds.indexOf(lastClickedId);
-        const currentIndex = chatIds.indexOf(chatId);
+      setSelectedChatIds((prev) => {
+        const newSelection = new Set(prev);
 
-        if (lastIndex !== -1 && currentIndex !== -1) {
-          const start = Math.min(lastIndex, currentIndex);
-          const end = Math.max(lastIndex, currentIndex);
+        if (isShiftKey && lastClickedId) {
+          const chatIds = conversations.map(getChatRoomId);
+          const lastIndex = chatIds.indexOf(lastClickedId);
+          const currentIndex = chatIds.indexOf(chatId);
 
-          for (let i = start; i <= end; i++) {
-            newSelection.add(chatIds[i]);
+          if (lastIndex !== -1 && currentIndex !== -1) {
+            const start = Math.min(lastIndex, currentIndex);
+            const end = Math.max(lastIndex, currentIndex);
+
+            for (let i = start; i <= end; i++) {
+              newSelection.add(chatIds[i]);
+            }
           }
+        } else if (newSelection.has(chatId)) {
+          newSelection.delete(chatId);
+        } else {
+          newSelection.add(chatId);
         }
-      } else if (newSelection.has(chatId)) {
-        newSelection.delete(chatId);
-      } else {
-        newSelection.add(chatId);
-      }
 
-      return newSelection;
-    });
+        return newSelection;
+      });
 
-    setLastClickedId(chatId);
-  };
+      lastClickedIdRef.current = chatId;
+    },
+    [],
+  );
 
   const handleBulkDelete = () => {
     const chatsToDelete = conversations.filter((chat) =>
-      selectedChatIds.has(getChatRoomId(chat))
+      selectedChatIds.has(getChatRoomId(chat)),
     );
 
     if (chatsToDelete.length === 0) {
@@ -160,13 +156,14 @@ export const useRecentChats = ({ toggleModal }: UseRecentChatsParams) => {
 
   const clearSelection = () => setSelectedChatIds(new Set());
 
-  const handleChatClick = (chatRoom: Conversation) => {
+  const handleChatClick = useCallback((chatRoom: Conversation) => {
+    const { handleClick, toggleModal } = latestRef.current;
     handleClick(chatRoom, toggleModal);
-  };
+  }, []);
 
-  const toggleMenu = (roomId: string) => {
+  const toggleMenu = useCallback((roomId: string) => {
     setOpenMenuId((current) => (current === roomId ? null : roomId));
-  };
+  }, []);
 
   const isSelectionMode = selectedChatIds.size > 0;
   const isRenameModalOpen = modalState.type === "rename";
@@ -175,8 +172,6 @@ export const useRecentChats = ({ toggleModal }: UseRecentChatsParams) => {
   return {
     conversations,
     isLoading,
-    hoveredChatId,
-    setHoveredChatId,
     openMenuId,
     toggleMenu,
     isMobile,
@@ -184,7 +179,7 @@ export const useRecentChats = ({ toggleModal }: UseRecentChatsParams) => {
     selectedChatIds,
     isSelectionMode,
     menuRef,
-    buttonRefs,
+    registerButton,
     isRenameModalOpen,
     isDeleteModalOpen,
     modalState,
@@ -195,7 +190,6 @@ export const useRecentChats = ({ toggleModal }: UseRecentChatsParams) => {
     closeModal,
     clearSelection,
     handleApiAction,
-    isShiftPressed,
     isFetching,
   };
 };

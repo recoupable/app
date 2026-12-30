@@ -1,21 +1,18 @@
-import { AnimatePresence, motion } from "framer-motion";
+import { useMemo, useState, type RefObject } from "react";
+import { AnimatePresence } from "framer-motion";
 import type { Conversation } from "@/types/Chat";
-import ChatItem from "./ChatItem";
-import type { MutableRefObject } from "react";
+import RecentChatRow from "./RecentChatRow";
 import { getChatRoomId } from "@/lib/chat/getChatRoomId";
 
 interface RecentChatListProps {
   conversations: Conversation[];
   isMobile: boolean;
-  hoveredChatId: string | null;
   openMenuId: string | null;
   activeChatId: string | null;
   selectedChatIds: Set<string>;
   isSelectionMode: boolean;
-  isShiftPressed: boolean;
-  menuRef: MutableRefObject<HTMLDivElement | null>;
-  buttonRefs: MutableRefObject<Record<string, HTMLButtonElement | null>>;
-  setHoveredChatId: (chatId: string | null) => void;
+  menuRef: RefObject<HTMLDivElement | null>;
+  registerButton: (roomId: string, element: HTMLButtonElement | null) => void;
   handleChatClick: (chatRoom: Conversation) => void;
   handleChatSelection: (chatId: string, isShiftKey: boolean) => void;
   toggleMenu: (roomId: string) => void;
@@ -25,63 +22,51 @@ interface RecentChatListProps {
 const RecentChatList = ({
   conversations,
   isMobile,
-  hoveredChatId,
   openMenuId,
   activeChatId,
   selectedChatIds,
   isSelectionMode,
-  isShiftPressed,
   menuRef,
-  buttonRefs,
-  setHoveredChatId,
+  registerButton,
   handleChatClick,
   handleChatSelection,
   toggleMenu,
   openModal,
 }: RecentChatListProps) => {
+  // Rows move when the list changes and again when a removed row has faded out.
+  const [finishedExits, setFinishedExits] = useState(0);
+  const layoutDependency = useMemo(
+    () => ({ conversations, finishedExits }),
+    [conversations, finishedExits],
+  );
+
   return (
-    <AnimatePresence initial={false}>
+    <AnimatePresence
+      initial={false}
+      presenceAffectsLayout={false}
+      onExitComplete={() => setFinishedExits((count) => count + 1)}
+    >
       {conversations.map((chatRoom) => {
         const roomId = getChatRoomId(chatRoom);
+        const isMenuOpen = openMenuId === roomId;
 
         return (
-          <motion.div
+          <RecentChatRow
             key={roomId}
-            layout="position"
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{
-              type: "spring",
-              stiffness: 500,
-              damping: 30,
-              mass: 0.5,
-            }}
-          >
-            <ChatItem
-              chatRoom={chatRoom}
-              isMobile={isMobile}
-              isHovered={hoveredChatId === roomId}
-              isMenuOpen={openMenuId === roomId}
-              isActive={roomId === activeChatId}
-              isSelected={selectedChatIds.has(roomId)}
-              isSelectionMode={isSelectionMode}
-              isShiftPressed={isShiftPressed}
-              menuRef={openMenuId === roomId ? menuRef : null}
-              setButtonRef={(element: HTMLButtonElement | null) => {
-                buttonRefs.current[roomId] = element;
-              }}
-              onMouseEnter={() => setHoveredChatId(roomId)}
-              onMouseLeave={() => setHoveredChatId(null)}
-              onChatClick={() => handleChatClick(chatRoom)}
-              onSelect={(isShiftKey) => handleChatSelection(roomId, isShiftKey)}
-              onMenuToggle={() => {
-                toggleMenu(roomId);
-              }}
-              onRenameClick={() => openModal("rename", chatRoom)}
-              onDeleteClick={() => openModal("delete", chatRoom)}
-            />
-          </motion.div>
+            layoutDependency={layoutDependency}
+            chatRoom={chatRoom}
+            isMobile={isMobile}
+            isMenuOpen={isMenuOpen}
+            isActive={roomId === activeChatId}
+            isSelected={selectedChatIds.has(roomId)}
+            isSelectionMode={isSelectionMode}
+            menuRef={isMenuOpen ? menuRef : null}
+            registerButton={registerButton}
+            onChatClick={handleChatClick}
+            onSelect={handleChatSelection}
+            onMenuToggle={toggleMenu}
+            onOpenModal={openModal}
+          />
         );
       })}
     </AnimatePresence>

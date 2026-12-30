@@ -1,50 +1,53 @@
-import { useState, useEffect, type RefObject, type MouseEvent } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useState,
+  type MouseEvent,
+  type RefObject,
+} from "react";
 import { MoreHorizontal, Pencil, Trash2, Check } from "lucide-react";
 import type { Conversation } from "@/types/Chat";
 import { cn } from "@/lib/utils";
-import useCreateChat from "@/hooks/useCreateChat";
 import { getChatDisplayInfo } from "@/lib/chat/getChatDisplayInfo";
+import { getChatRoomId } from "@/lib/chat/getChatRoomId";
+import OptimisticChatCreator from "./OptimisticChatCreator";
 
 type ChatItemProps = {
   chatRoom: Conversation;
   isMobile: boolean;
-  isHovered: boolean;
   isMenuOpen: boolean;
   isActive?: boolean;
   isSelected?: boolean;
   isSelectionMode?: boolean;
-  isShiftPressed?: boolean;
   menuRef: RefObject<HTMLDivElement | null> | null;
-  setButtonRef: (el: HTMLButtonElement | null) => void;
-  onMouseEnter: () => void;
-  onMouseLeave: () => void;
-  onChatClick: () => void;
-  onSelect: (isShiftKey: boolean) => void;
-  onMenuToggle: () => void;
-  onRenameClick: () => void;
-  onDeleteClick: () => void;
+  registerButton: (roomId: string, element: HTMLButtonElement | null) => void;
+  onChatClick: (chatRoom: Conversation) => void;
+  onSelect: (roomId: string, isShiftKey: boolean) => void;
+  onMenuToggle: (roomId: string) => void;
+  onOpenModal: (type: "rename" | "delete", chatRoom: Conversation) => void;
 };
 
 const ChatItem = ({
   chatRoom,
   isMobile,
-  isHovered,
   isMenuOpen,
   isActive = false,
   isSelected = false,
   isSelectionMode = false,
   menuRef,
-  setButtonRef,
-  onMouseEnter,
-  onMouseLeave,
+  registerButton,
   onChatClick,
   onSelect,
   onMenuToggle,
-  onRenameClick,
-  onDeleteClick,
+  onOpenModal,
 }: ChatItemProps) => {
+  const roomId = getChatRoomId(chatRoom);
+  // Kept in the row so a pointer moving over the list renders only the rows it
+  // enters and leaves.
+  const [isHovered, setIsHovered] = useState(false);
   const [displayName, setDisplayName] = useState(
-    getChatDisplayInfo(chatRoom).displayName
+    getChatDisplayInfo(chatRoom).displayName,
   );
 
   useEffect(() => {
@@ -66,18 +69,17 @@ const ChatItem = ({
       );
     });
 
-  useCreateChat({
-    isOptimisticChatItem,
-    chatRoom,
-    setDisplayName,
-  });
+  const buttonRef = useCallback(
+    (element: HTMLButtonElement | null) => registerButton(roomId, element),
+    [registerButton, roomId],
+  );
 
   const handleClick = (event: MouseEvent) => {
     if (event.shiftKey || isSelectionMode) {
-      onSelect(event.shiftKey);
+      onSelect(roomId, event.shiftKey);
       return;
     }
-    onChatClick();
+    onChatClick(chatRoom);
   };
 
   const displayText =
@@ -94,21 +96,27 @@ const ChatItem = ({
             ? "bg-primary/10 "
             : "hover:bg-muted dark:hover:bg-dark-bg-tertiary"
       }`}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
     >
+      {isOptimisticChatItem && (
+        <OptimisticChatCreator
+          chatRoom={chatRoom}
+          setDisplayName={setDisplayName}
+        />
+      )}
       {isSelectionMode && (
         <button
           type="button"
           onClick={(event) => {
             event.stopPropagation();
-            onSelect(event.shiftKey);
+            onSelect(roomId, event.shiftKey);
           }}
           className={cn(
             "shrink-0 w-4 h-4 rounded border-2 transition-all duration-150 flex items-center justify-center cursor-pointer",
             isSelected
               ? "bg-primary border-primary"
-              : "border-border hover:border-primary/50"
+              : "border-border hover:border-primary/50",
           )}
           aria-label="Select chat"
         >
@@ -123,25 +131,27 @@ const ChatItem = ({
         type="button"
         onClick={handleClick}
       >
-        <p className={`text-sm truncate dark:text-muted-foreground ${isActive ? "font-medium" : ""}`}>
+        <p
+          className={`text-sm truncate dark:text-muted-foreground ${isActive ? "font-medium" : ""}`}
+        >
           {displayText}
         </p>
       </button>
 
       {!isSelectionMode && (
         <button
-          ref={setButtonRef}
+          ref={buttonRef}
           className={cn(
             `shrink-0 p-1 text-muted-foreground hover:text-foreground dark:hover:text-muted-foreground transition-colors duration-150 cursor-pointer ${
               showOptions ? "opacity-100" : "opacity-0"
             }`,
             {
               "opacity-50 pointer-events-none": isOptimisticChatItem,
-            }
+            },
           )}
           onClick={(event) => {
             event.stopPropagation();
-            onMenuToggle();
+            onMenuToggle(roomId);
           }}
           type="button"
           aria-label="Chat options"
@@ -157,7 +167,7 @@ const ChatItem = ({
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
-              onMenuToggle();
+              onMenuToggle(roomId);
             }
           }}
           tabIndex={-1}
@@ -166,7 +176,7 @@ const ChatItem = ({
           <button
             type="button"
             className="w-full text-left px-3 py-2 hover:bg-muted dark:hover:bg-dark-bg-tertiary text-sm dark:text-muted-foreground flex items-center gap-2 transition-colors cursor-pointer"
-            onClick={onRenameClick}
+            onClick={() => onOpenModal("rename", chatRoom)}
             role="menuitem"
           >
             <Pencil size={14} className="text-muted-foreground" />
@@ -175,7 +185,7 @@ const ChatItem = ({
           <button
             type="button"
             className="w-full text-left px-3 py-2 hover:bg-red-50 dark:hover:bg-red-900/30 text-sm text-red-500 dark:text-red-400 flex items-center gap-2 transition-colors cursor-pointer"
-            onClick={onDeleteClick}
+            onClick={() => onOpenModal("delete", chatRoom)}
             role="menuitem"
           >
             <Trash2 size={14} className="text-red-500 dark:text-red-400" />
@@ -187,4 +197,4 @@ const ChatItem = ({
   );
 };
 
-export default ChatItem;
+export default memo(ChatItem);
