@@ -853,7 +853,9 @@ it("names every unsupported file and clears when an attachment changes", async (
 it("names a document that the API returns as garbled text", async () => {
   // The API only encodes the extensions it knows, and Word is not one of them.
   await mountMixed();
-  ext.files = [{ id: "deal.docx", path: "docs/deal.docx" }];
+  ext.files = [
+    { id: "deal.docx", path: "docs/deal.docx", mime_type: "text/plain" },
+  ];
   store["docs/deal.docx"] = "PK\u0003\u0004\u0014\u0000\uFFFD\u0000";
   await input("@[D](deal.docx) go");
   await clickSend();
