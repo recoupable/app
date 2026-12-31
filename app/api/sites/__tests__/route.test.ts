@@ -39,6 +39,23 @@ it("loads the full list when an older API rejects the view", async () => {
     "Bearer account-token",
   );
 });
+it.each([
+  ["works", () => undefined],
+  ["never finishes", () => new Promise<void>(() => {})],
+  ["fails", () => Promise.reject(new Error("closed"))],
+])("still falls back when releasing the refusal %s", async (_name, release) => {
+  const cancel = vi.fn(release);
+  fetcher
+    .mockResolvedValueOnce(
+      new Response(new ReadableStream({ cancel }), { status: 400 }),
+    )
+    .mockImplementationOnce(async () => {
+      expect(cancel).toHaveBeenCalledOnce();
+      return Response.json({ sites: [{ id: "one" }] });
+    });
+  const response = await list("?view=summary");
+  expect(await response.json()).toEqual({ sites: [{ id: "one" }] });
+});
 it("ends in the API's own 400 when the input is invalid without the view", async () => {
   fetcher
     .mockResolvedValueOnce(

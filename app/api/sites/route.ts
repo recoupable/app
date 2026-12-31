@@ -8,6 +8,8 @@ export async function GET(request: Request) {
   const askedForSummary = views.length === 1 && views[0] === "summary";
   if (response.status !== 400 || !askedForSummary) return response;
   // An API without the short list rejects `view`; the page can show full sites too.
+  // Not awaited: a slow or failed cancel must not hold up the fallback.
+  response.body?.cancel().catch(() => undefined);
   searchParams.delete("view");
   return proxySitesRequest(request, `?${searchParams}`);
 }
