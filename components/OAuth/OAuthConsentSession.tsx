@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { usePrivy } from "@privy-io/react-auth";
-import { Check, ChevronDown } from "lucide-react";
+import OAuthPermissions from "./OAuthPermissions";
 import styles from "./OAuthEntrance.module.css";
 import { consentDestinations } from "@/lib/oauth/consentDestinations";
 import Image from "next/image";
 import { SiOpenai } from "@icons-pack/react-simple-icons";
-import Logo from "@/components/Logo/Logo";
+
 import { ensureAccount } from "@/lib/accounts/ensureAccount";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,7 +14,7 @@ import {
 } from "@/lib/oauth/createConsentClient";
 
 const consentActionClass =
-  "h-10 rounded-full bg-[#0565bb] text-white shadow-none hover:bg-[#04559e] focus-visible:ring-2 focus-visible:ring-offset-2";
+  "h-10 rounded-xl bg-[#0869cc] text-white shadow-[inset_0_1px_0_#ffffff30,0_2px_5px_#04559e24] hover:bg-[#075bb0] focus-visible:ring-2 focus-visible:ring-offset-2";
 
 export default function OAuthConsentSession({
   issuer,
@@ -41,7 +41,6 @@ export default function OAuthConsentSession({
     useState<Awaited<ReturnType<typeof client.destination>>>();
   const label = destination?.name ?? "this app";
   useEffect(() => {
-    if (authenticated) return;
     const abort = new AbortController();
     const fallback = setTimeout(() => setDestination(null), 600);
     void client
@@ -57,7 +56,7 @@ export default function OAuthConsentSession({
       clearTimeout(fallback);
       abort.abort();
     };
-  }, [authenticated, client]);
+  }, [client]);
   const [loaded, setLoaded] = useState<{
     userId: string;
     issuer: string;
@@ -165,91 +164,75 @@ export default function OAuthConsentSession({
     >
       <div
         aria-hidden="true"
-        className={`absolute inset-x-0 top-0 -z-10 overflow-hidden mask-b-from-0% mask-b-to-100% dark:opacity-40 ${authenticated ? "h-24" : "h-[44dvh] max-h-[480px]"}`}
+        className={`absolute inset-x-0 top-0 -z-10 overflow-hidden mask-b-from-0% mask-b-to-100% dark:opacity-40 ${authenticated ? "h-[24dvh] max-h-64" : "h-[44dvh] max-h-[480px]"}`}
       >
         <div
-          className={`absolute inset-0 bg-[url('/brand/hero-sky.webp')] bg-cover bg-center ${authenticated ? "" : styles.sky}`}
+          className={`absolute inset-0 bg-[url('/brand/hero-sky.webp')] bg-cover bg-center ${styles.sky}`}
         />
       </div>
       <header className="text-center">
-        {authenticated ? (
-          <>
-            <Logo isExpanded className="justify-center" />
-            <h1
-              id="consent-title"
-              className={
-                metadata
-                  ? "mt-5 break-words text-xl font-medium tracking-tight"
-                  : "sr-only"
-              }
-            >
-              {metadata ? (
-                <>
-                  Connect <span>{metadata.clientName}</span> to Recoup
-                </>
-              ) : (
-                "Connect to Recoup"
-              )}
-            </h1>
-          </>
-        ) : (
-          <>
-            <div
-              className={`flex h-14 items-center justify-center gap-4 ${destination !== undefined ? "" : "invisible"}`}
-              aria-hidden="true"
-            >
-              <div
-                className={`${styles.tile} ${styles.recoup} ${destination ? styles.paired : ""}`}
-              />
-              {destination && (
-                <>
-                  <div className={styles.dots}>
-                    <span />
-                    <span />
-                    <span />
-                  </div>
-                  <div className={`${styles.tile} ${styles.partner}`}>
-                    {destination.name === "ChatGPT" ? (
-                      <SiOpenai size={34} />
-                    ) : (
-                      <Image
-                        unoptimized
-                        alt=""
-                        width={34}
-                        height={34}
-                        className="size-[34px]"
-                        src={`/oauth-clients/${consentDestinations[destination.name]}.svg`}
-                      />
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-            <h1
-              id="consent-title"
-              className={`mt-6 text-balance text-[22px] leading-7 font-semibold tracking-tight ${destination !== undefined ? styles.title : ""}`}
-            >
-              {destination !== undefined ? (
-                `Connect Recoup to ${label}`
-              ) : (
-                <>
-                  <span className="sr-only">Connect to Recoup</span>
-                  <span
-                    aria-hidden="true"
-                    className="mx-auto block h-7 max-w-60 rounded-lg bg-muted"
+        <div
+          className={`flex h-14 items-center justify-center gap-4 ${destination !== undefined ? "" : "invisible"}`}
+          aria-hidden="true"
+        >
+          <div
+            className={`${styles.tile} ${styles.recoup} ${destination ? styles.paired : ""}`}
+          />
+          {destination && (
+            <>
+              <div className={styles.dots}>
+                <span />
+                <span />
+                <span />
+              </div>
+              <div className={`${styles.tile} ${styles.partner}`}>
+                {destination.name === "ChatGPT" ? (
+                  <SiOpenai size={34} />
+                ) : (
+                  <Image
+                    unoptimized
+                    alt=""
+                    width={34}
+                    height={34}
+                    className="size-[34px]"
+                    src={`/oauth-clients/${consentDestinations[destination.name]}.svg`}
                   />
-                </>
-              )}
-            </h1>
-            {destination?.local && (
-              <p className="mt-2 text-sm text-muted-foreground">
-                Unverified local app
-              </p>
-            )}
-          </>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+        <h1
+          id="consent-title"
+          className={`mt-5 break-words text-balance text-[22px] leading-7 font-semibold tracking-tight ${destination !== undefined ? styles.title : ""}`}
+        >
+          {authenticated ? (
+            metadata ? (
+              <>
+                Allow <span>{metadata.clientName}</span> to use Recoup?
+              </>
+            ) : (
+              <span className="sr-only">Connect to Recoup</span>
+            )
+          ) : destination !== undefined ? (
+            `Connect Recoup to ${label}`
+          ) : (
+            <>
+              <span className="sr-only">Connect to Recoup</span>
+              <span
+                aria-hidden="true"
+                className="mx-auto block h-7 max-w-60 rounded-lg bg-muted"
+              />
+            </>
+          )}
+        </h1>
+        {destination?.local && (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Unverified local app
+          </p>
         )}
         {authenticated && (
-          <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2 text-sm text-muted-foreground">
+          <div className="mt-0.5 flex flex-wrap items-center justify-center gap-x-2 text-[13px] text-muted-foreground">
             <span className="break-all">
               {user?.email?.address ?? "Signed in to Recoup"}
             </span>
@@ -269,12 +252,12 @@ export default function OAuthConsentSession({
           </div>
         )}
       </header>
-      <div className={authenticated ? "mt-2 space-y-4" : "mt-6"}>
+      <div className={authenticated ? "mt-3 space-y-5" : "mt-6"}>
         {!authenticated ? (
           ready ? (
             <Button
               onClick={startLogin}
-              className={`${styles.actions} mx-auto flex h-10 w-40 max-w-full rounded-xl bg-[#0869cc] text-white shadow-[inset_0_1px_0_#ffffff30,0_2px_5px_#04559e24] hover:bg-[#075bb0] focus-visible:ring-2 focus-visible:ring-offset-2`}
+              className={`${styles.actions} ${consentActionClass} mx-auto flex w-40 max-w-full`}
             >
               Connect
             </Button>
@@ -290,85 +273,20 @@ export default function OAuthConsentSession({
           <>
             {metadata ? (
               <>
-                <div className="space-y-3">
-                  <h2 className="sr-only">Requested permissions</h2>
-                  <ul className="space-y-3 text-sm">
-                    {metadata.permissions.map((permission) => (
-                      <li
-                        key={permission.scope}
-                        className="flex items-start gap-3 leading-5"
-                      >
-                        <Check
-                          className="mt-1 size-4 shrink-0 text-foreground"
-                          aria-hidden="true"
-                        />
-                        <span>
-                          {permission.scope === "mcp:read"
-                            ? "View artists, social profiles, and chat list"
-                            : permission.scope === "mcp:write"
-                              ? "Create and edit artist profiles"
-                              : permission.description}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div className="space-y-3 text-xs leading-5 text-muted-foreground">
-                  <p>
-                    {metadata.permissions.some(
-                      (permission) => permission.scope === "mcp:tools",
-                    )
-                      ? "Accessible workspaces"
-                      : "Personal account"}{" "}
-                    ·{" "}
-                    {metadata.accessDurationDays === null
-                      ? "Until you disconnect"
-                      : `${metadata.accessDurationDays} days · Revoke anytime`}
-                  </p>
-                  <p>
-                    {metadata.permissions.some(
-                      (permission) => permission.scope === "mcp:tools",
-                    )
-                      ? "Includes personal and organization workspaces your account can access. Private conversations and tasks stay account-bound."
-                      : "Your organization workspaces are not included."}{" "}
-                  </p>
-                  <details className="group">
-                    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                      <span>Unverified app</span>
-                      <ChevronDown
-                        className="size-3 shrink-0 motion-safe:transition-transform group-open:rotate-180"
-                        aria-hidden="true"
-                      />
-                    </summary>
-                    <div className="space-y-2 rounded-lg bg-secondary p-3">
-                      <p>
-                        The app name is supplied by its developer, not verified
-                        by Recoup. Only continue if you recognize this app and
-                        started this connection.
-                      </p>
-                      <p>
-                        Access continues when you leave this page. Revoke access
-                        in Connected agents.
-                      </p>
-                      <p className="break-all">
-                        Client ID: {metadata.clientId}
-                      </p>
-                    </div>
-                  </details>
-                </div>
+                <OAuthPermissions metadata={metadata} />
                 <div className="flex flex-wrap gap-3">
                   <Button
-                    variant="ghost"
+                    variant="outline"
                     disabled={busy}
                     onClick={() => void decide("deny")}
-                    className="h-11 min-w-20 flex-1"
+                    className="h-10 min-w-20 flex-1 shadow-none"
                   >
                     Cancel
                   </Button>
                   <Button
                     disabled={busy}
                     onClick={() => void decide("approve")}
-                    className={`min-w-32 flex-[2] ${consentActionClass}`}
+                    className={`min-w-32 flex-[1.6] ${consentActionClass}`}
                   >
                     {busy ? "Connecting…" : "Allow access"}
                   </Button>

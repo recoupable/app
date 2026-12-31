@@ -85,9 +85,7 @@ it("shows write permissions and persistent personal access before an explicit ap
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
   );
   await screen.findByText("Create and edit artist profiles");
-  expect(
-    screen.getByText(/Personal account · Until you disconnect/),
-  ).toBeDefined();
+  expect(screen.getByText(/Access lasts until you disconnect/)).toBeDefined();
   expect(
     screen.getByText(/organization workspaces are not included/),
   ).toBeDefined();
@@ -121,7 +119,7 @@ it("shows the historical finite duration during rollout", async () => {
   render(
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
   );
-  await screen.findByText(/Personal account · 30 days · Revoke anytime/);
+  await screen.findByText(/Access lasts 30 days. Disconnect anytime/);
 });
 
 it("discloses full tool access across accessible workspaces before approval", async () => {
@@ -138,10 +136,18 @@ it("discloses full tool access across accessible workspaces before approval", as
   render(
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="full" />,
   );
-  await screen.findByText(/Use all Recoup tools/);
-  expect(
-    screen.getByText(/Accessible workspaces · Until you disconnect/),
-  ).toBeDefined();
+  await screen.findByText(/Spend Recoup credits/);
+  for (const label of [
+    /Spend Recoup credits/,
+    /Create, edit, and delete data/,
+    /Send messages and publish content/,
+    /Unverified app/,
+  ]) {
+    expect(
+      screen.getByText(label).closest("details:not([open]) > div"),
+    ).toBeNull();
+  }
+  expect(screen.getByText(/Access lasts until you disconnect/)).toBeDefined();
   expect(
     screen.queryByText(/organization workspaces are not included/),
   ).toBeNull();
@@ -157,7 +163,7 @@ it("shows organization access outside collapsed details", async () => {
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="full" />,
   );
   const disclosure = await screen.findByText(
-    /Includes personal and organization workspaces/,
+    /personal workspace and every organization workspace/,
   );
   expect(disclosure.closest("details")).toBeNull();
 });

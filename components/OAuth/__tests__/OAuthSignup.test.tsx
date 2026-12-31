@@ -23,6 +23,7 @@ it("creates an account at the issuer and resumes the same request without approv
   const request = vi
     .fn()
     .mockResolvedValueOnce(Response.json({ destination: "ChatGPT" }))
+    .mockResolvedValueOnce(Response.json({ destination: "ChatGPT" }))
     .mockResolvedValueOnce(
       Response.json({ data: { account_id: "new-account" } }),
     )
@@ -57,9 +58,9 @@ it("creates an account at the issuer and resumes the same request without approv
   auth.authenticated = true;
   view.rerender(<OAuthConsent {...props} />);
   await screen.findByRole("button", { name: "Allow access" });
-  expect(request).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenCalledTimes(3);
   expect(request).toHaveBeenNthCalledWith(
-    1,
+    2,
     "https://api.example/api/accounts",
     expect.objectContaining({
       method: "POST",
@@ -68,7 +69,7 @@ it("creates an account at the issuer and resumes the same request without approv
     }),
   );
   expect(request).toHaveBeenNthCalledWith(
-    2,
+    3,
     "https://api.example/api/oauth/interaction/original",
     expect.objectContaining({ method: "GET" }),
   );
