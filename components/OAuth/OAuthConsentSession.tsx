@@ -388,18 +388,20 @@ export default function OAuthConsentSession({
             )}
           </>
         )}
-        {error && initializingAccount && authenticated && (
-          <Button
-            variant="outline"
-            onClick={() => setRetry((count) => count + 1)}
-          >
-            Try again
-          </Button>
-        )}
         {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
+          <div className="flex flex-col items-center gap-4 text-center">
+            <p role="alert" className="text-balance text-sm text-destructive">
+              {error}
+            </p>
+            {initializingAccount && authenticated && (
+              <Button
+                variant="outline"
+                onClick={() => setRetry((count) => count + 1)}
+              >
+                Try again
+              </Button>
+            )}
+          </div>
         )}
       </div>
     </section>
