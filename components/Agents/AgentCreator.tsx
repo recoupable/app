@@ -18,7 +18,7 @@ const AgentCreator = ({ creator, className }: AgentCreatorProps) => {
     return (
       <div className={className}>
         <Image
-          src="/brand-logos/recoup-v2.png"
+          src="/brand/icon-192.png"
           alt="Recoup"
           width={18}
           height={18}

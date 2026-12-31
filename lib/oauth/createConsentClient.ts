@@ -1,3 +1,4 @@
+import { consentDestinations } from "./consentDestinations";
 import { z } from "zod";
 
 const metadataSchema = z.object({
@@ -62,9 +63,14 @@ export function createConsentClient(issuer: string, interaction: string) {
         redirect: "error",
         signal,
       });
-      return response.ok && (await response.json())?.destination === "ChatGPT"
-        ? "ChatGPT"
-        : "this app";
+      const data = response.ok ? await response.json() : null;
+      const name = data?.destination;
+      if (typeof name !== "string" || !Object.hasOwn(consentDestinations, name))
+        return null;
+      return {
+        name: name as keyof typeof consentDestinations,
+        local: data.local === true,
+      };
     },
     async load(token: string, signal?: AbortSignal) {
       return metadataSchema.parse(await request(token, undefined, signal));

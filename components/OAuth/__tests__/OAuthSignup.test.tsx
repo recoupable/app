@@ -45,7 +45,7 @@ it("creates an account at the issuer and resumes the same request without approv
     interaction: "original",
   };
   const view = render(<OAuthConsent {...props} />);
-  await screen.findByText("Connect your Recoup account to ChatGPT.");
+  await screen.findByText("Connect Recoup to ChatGPT");
   expect(request).toHaveBeenCalledWith(
     "https://api.example/api/oauth/interaction/original?display=destination",
     expect.objectContaining({ credentials: "include", redirect: "error" }),
@@ -82,6 +82,35 @@ it("keeps the generic sign-in prompt when the destination is unknown", async () 
   render(
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="other" />,
   );
-  await screen.findByText("Connect your Recoup account to this app.");
+  await screen.findByText("Connect Recoup to this app");
   expect(screen.getByRole("button", { name: "Sign in" })).toBeDefined();
+});
+
+it.each([
+  "Claude",
+  "Grokbot",
+  "Grok Build",
+  "Muse",
+  "Hermes",
+  "OpenCode",
+  "OpenClaw",
+  "Codex",
+  "Cursor",
+])("shows the matching local asset for %s", async (destination) => {
+  const local = destination !== "Claude";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(Response.json({ destination, local })),
+  );
+  const { container } = render(
+    <OAuthConsent issuer="https://api.example/api/oauth" interaction="other" />,
+  );
+  await screen.findByRole("heading", {
+    name: `Connect Recoup to ${destination}`,
+  });
+  expect(container.querySelector("img")?.getAttribute("src")).toMatch(
+    /^\/oauth-clients\/[a-z-]+\.svg$/,
+  );
+  expect(Boolean(screen.queryByText("Unverified local app"))).toBe(local);
+  expect(screen.queryByText("Sign in to review permissions.")).toBeNull();
 });

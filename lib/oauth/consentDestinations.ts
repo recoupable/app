@@ -1,0 +1,26 @@
+// Fixed local assets only. Never load a client-supplied image or URL during sign-in.
+// SVGs from @lobehub/icons-static-svg 1.107.0, see public/oauth-clients/LICENSE.txt.
+export const consentDestinations = {
+  ChatGPT: "openai",
+  Claude: "claude-color",
+  "Claude Code": "claudecode-color",
+  Grokbot: "grokbot",
+  "Grok Build": "grok",
+  Grok: "grok",
+  Muse: "muse-color",
+  OpenCode: "opencode",
+  Hermes: "hermesagent",
+  OpenClaw: "openclaw-color",
+  Codex: "codex-color",
+  Cursor: "cursor",
+  Perplexity: "perplexity-color",
+  "Gemini CLI": "geminicli-color",
+  Kiro: "kiro-color",
+  n8n: "n8n-color",
+  "GitHub Copilot": "githubcopilot",
+  Cline: "cline",
+  Windsurf: "windsurf",
+  Goose: "goose",
+  "Roo Code": "roocode",
+  Antigravity: "antigravity-color",
+} as const;

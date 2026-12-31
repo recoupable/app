@@ -29,7 +29,7 @@ vi.mock("@/lib/oauth/createConsentClient", () => ({
   createConsentClient: () => ({
     load,
     decide,
-    destination: async () => "this app",
+    destination: async () => null,
   }),
 }));
 vi.mock("@/lib/accounts/ensureAccount", () => ({ ensureAccount: vi.fn() }));
@@ -69,11 +69,12 @@ it("hides old app permissions immediately when the interaction changes", async (
   expect(screen.queryByRole("button", { name: "Allow access" })).toBeNull();
   expect(decide).not.toHaveBeenCalled();
 });
-it("does not load or approve permissions before sign-in", () => {
+it("does not load or approve permissions before sign-in", async () => {
   auth.authenticated = false;
   render(
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
   );
+  await screen.findByRole("heading", { name: "Connect Recoup to this app" });
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   expect(auth.login).toHaveBeenCalledOnce();
   expect(load).not.toHaveBeenCalled();
@@ -301,12 +302,14 @@ it("keeps regular sign-in separate after dismissing signup", async () => {
   expect(decide).not.toHaveBeenCalled();
 });
 
-it("keeps the wordmark mounted and actions unavailable while sign-in initializes", () => {
+it("keeps the header mounted and actions unavailable while sign-in initializes", async () => {
   auth.ready = false;
   auth.authenticated = false;
   const props = { issuer: "https://api.example/api/oauth", interaction: "id" };
   const view = render(<OAuthConsent {...props} />);
-  const logo = screen.getByText("Recoup");
+  const heading = await screen.findByRole("heading", {
+    name: "Connect Recoup to this app",
+  });
   expect(screen.getByRole("status").textContent).toBe("Loading sign-in…");
   expect(
     screen.getByText("Loading sign-in…").classList.contains("sr-only"),
@@ -315,7 +318,7 @@ it("keeps the wordmark mounted and actions unavailable while sign-in initializes
   expect(load).not.toHaveBeenCalled();
   auth.ready = true;
   view.rerender(<OAuthConsent {...props} />);
-  expect(screen.getByText("Recoup")).toBe(logo);
+  expect(screen.getByRole("heading")).toBe(heading);
   expect(screen.queryByRole("status")).toBeNull();
   expect(screen.getByRole("button", { name: "Sign in" })).toBeDefined();
 });

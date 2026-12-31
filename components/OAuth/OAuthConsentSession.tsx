@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { usePrivy } from "@privy-io/react-auth";
 import { Check, ChevronDown } from "lucide-react";
 import styles from "./OAuthEntrance.module.css";
+import { consentDestinations } from "@/lib/oauth/consentDestinations";
+import Image from "next/image";
+import { SiOpenai } from "@icons-pack/react-simple-icons";
 import Logo from "@/components/Logo/Logo";
 import { ensureAccount } from "@/lib/accounts/ensureAccount";
 import { Button } from "@/components/ui/button";
@@ -34,20 +37,27 @@ export default function OAuthConsentSession({
     () => createConsentClient(issuer, interaction),
     [issuer, interaction],
   );
-  const [destination, setDestination] = useState("this app");
+  const [destination, setDestination] =
+    useState<Awaited<ReturnType<typeof client.destination>>>();
+  const label = destination?.name ?? "this app";
   useEffect(() => {
-    if (!ready || authenticated) return;
+    if (authenticated) return;
     const abort = new AbortController();
+    const fallback = setTimeout(() => setDestination(null), 600);
     void client
       .destination(abort.signal)
       .then((label) => {
         if (!abort.signal.aborted) setDestination(label);
       })
       .catch(() => {
-        // An unavailable label must never block sign-in.
-      });
-    return () => abort.abort();
-  }, [ready, authenticated, client]);
+        if (!abort.signal.aborted) setDestination(null);
+      })
+      .finally(() => clearTimeout(fallback));
+    return () => {
+      clearTimeout(fallback);
+      abort.abort();
+    };
+  }, [authenticated, client]);
   const [loaded, setLoaded] = useState<{
     userId: string;
     issuer: string;
@@ -154,30 +164,93 @@ export default function OAuthConsentSession({
   return (
     <section
       aria-labelledby="consent-title"
-      className={`mx-auto w-full px-6 py-10 ${authenticated ? "max-w-md" : "max-w-[344px]"}`}
+      className={`mx-auto w-full px-6 py-10 ${authenticated ? "max-w-md" : "max-w-sm"}`}
     >
       <div
         aria-hidden="true"
-        className={`absolute inset-x-0 top-0 -z-10 bg-[url('/brand/hero-sky.webp')] bg-cover bg-center mask-b-from-0% mask-b-to-100% dark:opacity-40 ${authenticated ? "h-24" : "h-[42dvh] max-h-96"}`}
-      />
+        className={`absolute inset-x-0 top-0 -z-10 overflow-hidden mask-b-from-0% mask-b-to-100% dark:opacity-40 ${authenticated ? "h-24" : "h-[44dvh] max-h-[480px]"}`}
+      >
+        <div
+          className={`absolute inset-0 bg-[url('/brand/hero-sky.webp')] bg-cover bg-center ${authenticated ? "" : styles.sky}`}
+        />
+      </div>
       <header className="text-center">
-        <Logo isExpanded className={`justify-center ${styles.logo}`} />
-        <h1
-          id="consent-title"
-          className={
-            metadata
-              ? "mt-5 break-words text-xl font-medium tracking-tight"
-              : "sr-only"
-          }
-        >
-          {metadata ? (
-            <>
-              Connect <span>{metadata.clientName}</span> to Recoup
-            </>
-          ) : (
-            "Connect to Recoup"
-          )}
-        </h1>
+        {authenticated ? (
+          <>
+            <Logo isExpanded className="justify-center" />
+            <h1
+              id="consent-title"
+              className={
+                metadata
+                  ? "mt-5 break-words text-xl font-medium tracking-tight"
+                  : "sr-only"
+              }
+            >
+              {metadata ? (
+                <>
+                  Connect <span>{metadata.clientName}</span> to Recoup
+                </>
+              ) : (
+                "Connect to Recoup"
+              )}
+            </h1>
+          </>
+        ) : (
+          <>
+            <div
+              className={`flex h-14 items-center justify-center gap-4 ${destination !== undefined ? "" : "invisible"}`}
+              aria-hidden="true"
+            >
+              <div
+                className={`${styles.tile} ${styles.recoup} ${destination ? styles.paired : ""}`}
+              />
+              {destination && (
+                <>
+                  <div className={styles.dots}>
+                    <span />
+                    <span />
+                    <span />
+                  </div>
+                  <div className={`${styles.tile} ${styles.partner}`}>
+                    {destination.name === "ChatGPT" ? (
+                      <SiOpenai size={34} />
+                    ) : (
+                      <Image
+                        unoptimized
+                        alt=""
+                        width={34}
+                        height={34}
+                        className="size-[34px]"
+                        src={`/oauth-clients/${consentDestinations[destination.name]}.svg`}
+                      />
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+            <h1
+              id="consent-title"
+              className={`mt-6 text-balance text-[22px] leading-7 font-semibold tracking-tight ${destination !== undefined ? styles.title : ""}`}
+            >
+              {destination !== undefined ? (
+                `Connect Recoup to ${label}`
+              ) : (
+                <>
+                  <span className="sr-only">Connect to Recoup</span>
+                  <span
+                    aria-hidden="true"
+                    className="mx-auto block h-7 max-w-60 rounded-lg bg-muted"
+                  />
+                </>
+              )}
+            </h1>
+            {destination?.local && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                Unverified local app
+              </p>
+            )}
+          </>
+        )}
         {authenticated && (
           <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2 text-sm text-muted-foreground">
             <span className="break-all">
@@ -199,7 +272,7 @@ export default function OAuthConsentSession({
           </div>
         )}
       </header>
-      <div className="mt-3 space-y-4">
+      <div className={authenticated ? "mt-2 space-y-4" : "mt-6"}>
         {!authenticated ? (
           <div className="relative text-center">
             {!ready && (
@@ -208,8 +281,7 @@ export default function OAuthConsentSession({
                 className={`absolute inset-0 flex flex-col items-center ${styles.loading}`}
               >
                 <span className="sr-only">Loading sign-in…</span>
-                <span className="my-1 h-3 w-4/5 rounded-full bg-muted" />
-                <span className="mt-auto h-9 w-36 max-w-full rounded-full bg-brand-link/10" />
+                <span className="mt-auto h-10 w-40 max-w-full rounded-xl bg-brand-link/10" />
                 <span className="mt-5 mb-1 h-3 w-24 rounded-full bg-muted" />
               </div>
             )}
@@ -218,13 +290,10 @@ export default function OAuthConsentSession({
               className={`space-y-4 ${ready ? styles.actions : "invisible"}`}
               aria-hidden={!ready}
             >
-              <p className="mx-auto mb-5 text-pretty text-center text-sm leading-5 text-muted-foreground">
-                Connect your Recoup account to {destination}.
-              </p>
               <Button
                 disabled={!ready}
                 onClick={() => startLogin(false)}
-                className={`${consentActionClass} mx-auto flex h-9 w-36 max-w-full`}
+                className="mx-auto flex h-10 w-40 max-w-full rounded-xl bg-[#0869cc] text-white shadow-[inset_0_1px_0_#ffffff30,0_2px_5px_#04559e24] hover:bg-[#075bb0] focus-visible:ring-2 focus-visible:ring-offset-2"
               >
                 Sign in
               </Button>
