@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ensureAccount } from "@/lib/accounts/ensureAccount";
 import OAuthConsent from "../OAuthConsent";
 
 const { auth, load, decide } = vi.hoisted(() => ({
@@ -25,8 +26,13 @@ const { auth, load, decide } = vi.hoisted(() => ({
 }));
 vi.mock("@privy-io/react-auth", () => ({ usePrivy: () => auth }));
 vi.mock("@/lib/oauth/createConsentClient", () => ({
-  createConsentClient: () => ({ load, decide }),
+  createConsentClient: () => ({
+    load,
+    decide,
+    destination: async () => null,
+  }),
 }));
+vi.mock("@/lib/accounts/ensureAccount", () => ({ ensureAccount: vi.fn() }));
 const details = {
   csrf: "nonce",
   clientName: "Test agent",
@@ -40,6 +46,7 @@ const details = {
 beforeEach(() => {
   vi.clearAllMocks();
   auth.getAccessToken.mockResolvedValue("token");
+  auth.ready = true;
   auth.authenticated = true;
   auth.user.id = "alice";
   load.mockResolvedValue(details);
@@ -62,12 +69,13 @@ it("hides old app permissions immediately when the interaction changes", async (
   expect(screen.queryByRole("button", { name: "Allow access" })).toBeNull();
   expect(decide).not.toHaveBeenCalled();
 });
-it("does not load or approve permissions before sign-in", () => {
+it("does not load or approve permissions before sign-in", async () => {
   auth.authenticated = false;
   render(
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Sign in to Recoup" }));
+  await screen.findByRole("heading", { name: "Connect Recoup to this app" });
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
   expect(auth.login).toHaveBeenCalledOnce();
   expect(load).not.toHaveBeenCalled();
   expect(decide).not.toHaveBeenCalled();
@@ -77,9 +85,7 @@ it("shows write permissions and persistent personal access before an explicit ap
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
   );
   await screen.findByText("Create and edit artist profiles");
-  expect(
-    screen.getByText(/Personal account · Until you disconnect/),
-  ).toBeDefined();
+  expect(screen.getByText(/Access lasts until you disconnect/)).toBeDefined();
   expect(
     screen.getByText(/organization workspaces are not included/),
   ).toBeDefined();
@@ -113,7 +119,7 @@ it("shows the historical finite duration during rollout", async () => {
   render(
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
   );
-  await screen.findByText(/Personal account · 30 days · Revoke anytime/);
+  await screen.findByText(/Access lasts 30 days. Disconnect anytime/);
 });
 
 it("discloses full tool access across accessible workspaces before approval", async () => {
@@ -130,10 +136,18 @@ it("discloses full tool access across accessible workspaces before approval", as
   render(
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="full" />,
   );
-  await screen.findByText(/Use all Recoup tools/);
-  expect(
-    screen.getByText(/Accessible workspaces · Until you disconnect/),
-  ).toBeDefined();
+  await screen.findByText(/Spend Recoup credits/);
+  for (const label of [
+    /Spend Recoup credits/,
+    /Create, edit, and delete data/,
+    /Send messages and publish content/,
+    /Unverified app/,
+  ]) {
+    expect(
+      screen.getByText(label).closest("details:not([open]) > div"),
+    ).toBeNull();
+  }
+  expect(screen.getByText(/Access lasts until you disconnect/)).toBeDefined();
   expect(
     screen.queryByText(/organization workspaces are not included/),
   ).toBeNull();
@@ -149,7 +163,7 @@ it("shows organization access outside collapsed details", async () => {
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="full" />,
   );
   const disclosure = await screen.findByText(
-    /Includes personal and organization workspaces/,
+    /personal workspace and every organization workspace/,
   );
   expect(disclosure.closest("details")).toBeNull();
 });
@@ -239,4 +253,94 @@ it("does not redirect for a decision belonging to the previous interaction", asy
   } finally {
     window.history.replaceState(null, "", originalUrl);
   }
+});
+
+it("waits for Connect to initialize the account before showing the original permissions", async () => {
+  auth.authenticated = false;
+  const request = (
+    <OAuthConsent
+      issuer="https://api.example/api/oauth"
+      interaction="original"
+    />
+  );
+  const view = render(request);
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+  expect(auth.login).toHaveBeenCalledOnce();
+  expect(ensureAccount).not.toHaveBeenCalled();
+  vi.mocked(ensureAccount)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ account_id: "alice" } as Awaited<
+      ReturnType<typeof ensureAccount>
+    >);
+  auth.authenticated = true;
+  view.rerender(
+    <OAuthConsent
+      issuer="https://api.example/api/oauth"
+      interaction="original"
+    />,
+  );
+  await screen.findByRole("alert");
+  expect(load).not.toHaveBeenCalled();
+  expect(ensureAccount).toHaveBeenCalledWith({
+    email: "alice@example.test",
+    accessToken: "token",
+    apiOrigin: "https://api.example",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByRole("button", { name: "Allow access" });
+  expect(load).toHaveBeenCalledOnce();
+  expect(decide).not.toHaveBeenCalled();
+});
+
+it("retrieves an existing account after Connect and still waits for approval", async () => {
+  auth.authenticated = false;
+  vi.mocked(ensureAccount).mockResolvedValueOnce({
+    account_id: "existing",
+  } as Awaited<ReturnType<typeof ensureAccount>>);
+  const view = render(
+    <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
+  );
+  await screen.findByRole("heading", { name: "Connect Recoup to this app" });
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+  expect(auth.login).toHaveBeenCalledOnce();
+  expect(ensureAccount).not.toHaveBeenCalled();
+  auth.authenticated = true;
+  view.rerender(
+    <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
+  );
+  await screen.findByRole("button", { name: "Allow access" });
+  expect(ensureAccount).toHaveBeenCalledOnce();
+  expect(load).toHaveBeenCalledOnce();
+  expect(decide).not.toHaveBeenCalled();
+});
+
+it("does not initialize an account on an already authenticated visit", async () => {
+  render(
+    <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
+  );
+  await screen.findByRole("button", { name: "Allow access" });
+  expect(ensureAccount).not.toHaveBeenCalled();
+  expect(decide).not.toHaveBeenCalled();
+});
+
+it("keeps the header mounted and actions unavailable while sign-in initializes", async () => {
+  auth.ready = false;
+  auth.authenticated = false;
+  const props = { issuer: "https://api.example/api/oauth", interaction: "id" };
+  const view = render(<OAuthConsent {...props} />);
+  const heading = await screen.findByRole("heading", {
+    name: "Connect Recoup to this app",
+  });
+  expect(screen.getByRole("status").textContent).toBe("Loading sign-in…");
+  expect(
+    screen.getByText("Loading sign-in…").classList.contains("sr-only"),
+  ).toBe(true);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(load).not.toHaveBeenCalled();
+  auth.ready = true;
+  view.rerender(<OAuthConsent {...props} />);
+  expect(screen.getByRole("heading")).toBe(heading);
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByRole("button", { name: "Connect" })).toBeDefined();
 });

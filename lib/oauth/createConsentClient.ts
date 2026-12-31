@@ -1,3 +1,4 @@
+import { consentDestinations } from "./consentDestinations";
 import { z } from "zod";
 
 const metadataSchema = z.object({
@@ -55,6 +56,22 @@ export function createConsentClient(issuer: string, interaction: string) {
     return response.json();
   };
   return {
+    async destination(signal: AbortSignal) {
+      const response = await fetch(endpoint + "?display=destination", {
+        credentials: "include",
+        cache: "no-store",
+        redirect: "error",
+        signal,
+      });
+      const data = response.ok ? await response.json() : null;
+      const name = data?.destination;
+      if (typeof name !== "string" || !Object.hasOwn(consentDestinations, name))
+        return null;
+      return {
+        name: name as keyof typeof consentDestinations,
+        local: data.local === true,
+      };
+    },
     async load(token: string, signal?: AbortSignal) {
       return metadataSchema.parse(await request(token, undefined, signal));
     },

@@ -9,28 +9,36 @@ interface FetchOrCreateAccountResponse {
  * Creates or retrieves the current account from the dedicated API.
  */
 export async function fetchOrCreateAccount({
+  apiOrigin,
   email,
   wallet,
   accessToken,
 }: {
+  apiOrigin?: string;
   email?: string;
   wallet?: string;
   accessToken?: string | null;
 }): Promise<AccountWithDetails> {
-  const response = await fetch(`${getClientApiBaseUrl()}/api/accounts`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+  const response = await fetch(
+    `${apiOrigin ?? getClientApiBaseUrl()}/api/accounts`,
+    {
+      method: "POST",
+      ...(apiOrigin ? { redirect: "error" as const } : {}),
+      headers: {
+        "Content-Type": "application/json",
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
+      body: JSON.stringify({
+        email,
+        wallet,
+      }),
     },
-    body: JSON.stringify({
-      email,
-      wallet,
-    }),
-  });
+  );
 
   if (!response.ok) {
-    throw new Error(`Account API request failed with status: ${response.status}`);
+    throw new Error(
+      `Account API request failed with status: ${response.status}`,
+    );
   }
 
   const data: FetchOrCreateAccountResponse = await response.json();

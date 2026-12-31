@@ -18,6 +18,12 @@ export default function ContextPageLayout({
   if (isPlaygroundRoute(pathname)) return children;
   if (pathname !== "/context" && !pathname.startsWith("/oauth/"))
     return workspace;
+  if (pathname === "/oauth/authorize")
+    return (
+      <main className="relative isolate grid min-h-dvh place-items-center bg-background text-foreground">
+        {children}
+      </main>
+    );
   if (pathname.startsWith("/oauth/"))
     return (
       <div className="min-h-dvh bg-secondary/40 text-foreground">

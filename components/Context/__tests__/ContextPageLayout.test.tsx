@@ -46,7 +46,16 @@ describe("playground chrome isolation", () => {
     expect(screen.queryByText("Synthetic surface")).toBeNull();
   });
 
-  it.each(["/context", "/oauth/authorize"])(
+  it("keeps authorization focused on the connection without site navigation", () => {
+    state.pathname = "/oauth/authorize";
+    renderLayout();
+    expect(screen.getByRole("main").textContent).toBe("Synthetic surface");
+    expect(screen.queryByRole("banner")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(Workspace).not.toHaveBeenCalled();
+  });
+
+  it.each(["/context", "/oauth/claim", "/oauth/connections"])(
     "preserves the existing public layout at %s",
     (pathname) => {
       state.pathname = pathname;
