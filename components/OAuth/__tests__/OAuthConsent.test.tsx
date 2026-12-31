@@ -69,7 +69,7 @@ it("does not load or approve permissions before sign-in", () => {
   render(
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Sign in to Recoup" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   expect(auth.login).toHaveBeenCalledOnce();
   expect(load).not.toHaveBeenCalled();
   expect(decide).not.toHaveBeenCalled();
@@ -252,9 +252,7 @@ it("waits for explicit signup to finish before showing the original permissions"
     />
   );
   const view = render(request);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Create a Recoup account" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Create account" }));
   expect(auth.login).toHaveBeenCalledOnce();
   expect(ensureAccount).not.toHaveBeenCalled();
   vi.mocked(ensureAccount)
@@ -287,10 +285,8 @@ it("keeps regular sign-in separate after dismissing signup", async () => {
   const view = render(
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
   );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Create a Recoup account" }),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Sign in to Recoup" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   auth.authenticated = true;
   view.rerender(
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,

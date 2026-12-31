@@ -43,9 +43,7 @@ it("creates an account at the issuer and resumes the same request without approv
     interaction: "original",
   };
   const view = render(<OAuthConsent {...props} />);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Create a Recoup account" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Create account" }));
   expect(request).not.toHaveBeenCalled();
   auth.authenticated = true;
   view.rerender(<OAuthConsent {...props} />);

@@ -20,7 +20,7 @@ export default function ContextPageLayout({
     return workspace;
   if (pathname === "/oauth/authorize")
     return (
-      <main className="grid min-h-dvh place-items-center bg-background text-foreground">
+      <main className="relative isolate grid min-h-dvh place-items-center bg-background text-foreground">
         {children}
       </main>
     );

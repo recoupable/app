@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { usePrivy } from "@privy-io/react-auth";
 import { Check, ChevronDown } from "lucide-react";
-import LogoIcon from "@/components/Logo/LogoIcon";
+import Logo from "@/components/Logo/Logo";
 import { ensureAccount } from "@/lib/accounts/ensureAccount";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,7 +10,7 @@ import {
 } from "@/lib/oauth/createConsentClient";
 
 const consentActionClass =
-  "h-11 bg-[#0969ce] text-white shadow-none hover:bg-[#095cb2] focus-visible:ring-2 focus-visible:ring-offset-2";
+  "h-10 rounded-full bg-[#0565bb] text-white shadow-none hover:bg-[#04559e] focus-visible:ring-2 focus-visible:ring-offset-2";
 
 export default function OAuthConsentSession({
   issuer,
@@ -138,15 +138,21 @@ export default function OAuthConsentSession({
   return (
     <section
       aria-labelledby="consent-title"
-      className="mx-auto w-full max-w-[416px] px-6 py-10"
+      className={`mx-auto w-full px-6 py-10 ${authenticated ? "max-w-md" : "max-w-[344px]"}`}
     >
+      <div
+        aria-hidden="true"
+        className={`absolute inset-x-0 top-0 -z-10 bg-[url('/brand/hero-sky.webp')] bg-cover bg-center mask-b-from-0% mask-b-to-100% dark:opacity-40 ${authenticated ? "h-24" : "h-[42dvh] max-h-96"}`}
+      />
       <header className="text-center">
-        <div className="mx-auto mb-6 grid size-16 place-items-center rounded-[17px] bg-linear-to-br from-[#2464d9] via-[#198ced] to-[#58c6f6] shadow-sm">
-          <LogoIcon className="size-9 text-white" aria-hidden="true" />
-        </div>
+        <Logo isExpanded className="justify-center" />
         <h1
           id="consent-title"
-          className="break-words font-heading text-[28px] font-semibold leading-tight tracking-tight"
+          className={
+            metadata
+              ? "mt-5 break-words text-xl font-medium tracking-tight"
+              : "sr-only"
+          }
         >
           {metadata ? (
             <>
@@ -177,28 +183,27 @@ export default function OAuthConsentSession({
           </div>
         )}
       </header>
-      <div className="mt-3 space-y-5">
+      <div className="mt-3 space-y-4">
         {!ready ? (
           <p role="status">Loading sign-in…</p>
         ) : !authenticated ? (
           <>
-            <p className="mx-auto mb-7 max-w-xs text-center text-[15px] leading-6 text-muted-foreground">
-              Sign in to review what the app can access before you connect.
+            <p className="mx-auto mb-5 max-w-64 text-balance text-center text-sm leading-5 text-muted-foreground">
+              Review the app’s permissions before you connect.
             </p>
             <Button
               onClick={() => startLogin(false)}
               className={`w-full ${consentActionClass}`}
             >
-              Sign in to Recoup
+              Sign in
             </Button>
-            <p className="text-center text-sm text-muted-foreground">
-              New here?{" "}
+            <p className="text-center text-[13px] text-muted-foreground">
               <button
                 type="button"
                 className="cursor-pointer rounded-sm font-medium text-brand-link hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
                 onClick={() => startLogin(true)}
               >
-                Create a Recoup account
+                Create account
               </button>
             </p>
           </>
@@ -284,7 +289,7 @@ export default function OAuthConsentSession({
                   <Button
                     disabled={busy}
                     onClick={() => void decide("approve")}
-                    className={`h-11 min-w-32 flex-[2] rounded-xl ${consentActionClass}`}
+                    className={`min-w-32 flex-[2] ${consentActionClass}`}
                   >
                     {busy ? "Connecting…" : "Allow access"}
                   </Button>
