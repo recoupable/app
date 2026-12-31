@@ -19,8 +19,7 @@ export default function OAuthConsent({
   const sessionKey = JSON.stringify([
     issuer,
     interaction,
-    auth.ready,
-    auth.authenticated,
+    auth.authenticated && auth.ready,
     auth.user?.id,
   ]);
   return (

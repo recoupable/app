@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { usePrivy } from "@privy-io/react-auth";
 import { Check, ChevronDown } from "lucide-react";
+import styles from "./OAuthEntrance.module.css";
 import Logo from "@/components/Logo/Logo";
 import { ensureAccount } from "@/lib/accounts/ensureAccount";
 import { Button } from "@/components/ui/button";
@@ -27,7 +28,8 @@ export default function OAuthConsentSession({
   startLogin: (createAccount: boolean) => void;
   clearSignup: () => void;
 }) {
-  const { ready, authenticated, user, logout, getAccessToken } = auth;
+  const { ready, user, logout, getAccessToken } = auth;
+  const authenticated = ready && auth.authenticated;
   const client = useMemo(
     () => createConsentClient(issuer, interaction),
     [issuer, interaction],
@@ -159,7 +161,7 @@ export default function OAuthConsentSession({
         className={`absolute inset-x-0 top-0 -z-10 bg-[url('/brand/hero-sky.webp')] bg-cover bg-center mask-b-from-0% mask-b-to-100% dark:opacity-40 ${authenticated ? "h-24" : "h-[42dvh] max-h-96"}`}
       />
       <header className="text-center">
-        <Logo isExpanded className="justify-center" />
+        <Logo isExpanded className={`justify-center ${styles.logo}`} />
         <h1
           id="consent-title"
           className={
@@ -198,29 +200,43 @@ export default function OAuthConsentSession({
         )}
       </header>
       <div className="mt-3 space-y-4">
-        {!ready ? (
-          <p role="status">Loading sign-in…</p>
-        ) : !authenticated ? (
-          <>
-            <p className="mx-auto mb-5 text-pretty text-center text-sm leading-5 text-muted-foreground">
-              Connect your Recoup account to {destination}.
-            </p>
-            <Button
-              onClick={() => startLogin(false)}
-              className={`${consentActionClass} mx-auto flex h-9 w-36 max-w-full`}
-            >
-              Sign in
-            </Button>
-            <p className="text-center text-[13px] text-muted-foreground">
-              <button
-                type="button"
-                className="cursor-pointer rounded-sm font-medium text-brand-link hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-                onClick={() => startLogin(true)}
+        {!authenticated ? (
+          <div className="relative text-center">
+            {!ready && (
+              <p
+                role="status"
+                className={`absolute inset-x-0 top-0 text-sm leading-5 text-muted-foreground ${styles.loading}`}
               >
-                Create account
-              </button>
-            </p>
-          </>
+                Loading sign-in…
+              </p>
+            )}
+            {/* Reserve the final layout while the sign-in provider initializes. */}
+            <div
+              className={`space-y-4 ${ready ? styles.actions : "invisible"}`}
+              aria-hidden={!ready}
+            >
+              <p className="mx-auto mb-5 text-pretty text-center text-sm leading-5 text-muted-foreground">
+                Connect your Recoup account to {destination}.
+              </p>
+              <Button
+                disabled={!ready}
+                onClick={() => startLogin(false)}
+                className={`${consentActionClass} mx-auto flex h-9 w-36 max-w-full`}
+              >
+                Sign in
+              </Button>
+              <p className="text-center text-[13px] text-muted-foreground">
+                <button
+                  type="button"
+                  className="cursor-pointer rounded-sm font-medium text-brand-link hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+                  disabled={!ready}
+                  onClick={() => startLogin(true)}
+                >
+                  Create account
+                </button>
+              </p>
+            </div>
+          </div>
         ) : (
           <>
             {metadata ? (
@@ -311,7 +327,10 @@ export default function OAuthConsentSession({
               </>
             ) : (
               !error && (
-                <p role="status">
+                <p
+                  role="status"
+                  className="text-center text-sm text-muted-foreground"
+                >
                   {creatingAccount
                     ? "Setting up your account and loading permissions…"
                     : "Loading requested permissions…"}

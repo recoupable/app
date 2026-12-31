@@ -46,6 +46,7 @@ const details = {
 beforeEach(() => {
   vi.clearAllMocks();
   auth.getAccessToken.mockResolvedValue("token");
+  auth.ready = true;
   auth.authenticated = true;
   auth.user.id = "alice";
   load.mockResolvedValue(details);
@@ -298,4 +299,20 @@ it("keeps regular sign-in separate after dismissing signup", async () => {
   await screen.findByRole("button", { name: "Allow access" });
   expect(ensureAccount).not.toHaveBeenCalled();
   expect(decide).not.toHaveBeenCalled();
+});
+
+it("keeps the wordmark mounted and actions unavailable while sign-in initializes", () => {
+  auth.ready = false;
+  auth.authenticated = false;
+  const props = { issuer: "https://api.example/api/oauth", interaction: "id" };
+  const view = render(<OAuthConsent {...props} />);
+  const logo = screen.getByText("Recoup");
+  expect(screen.getByRole("status").textContent).toBe("Loading sign-in…");
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(load).not.toHaveBeenCalled();
+  auth.ready = true;
+  view.rerender(<OAuthConsent {...props} />);
+  expect(screen.getByText("Recoup")).toBe(logo);
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByRole("button", { name: "Sign in" })).toBeDefined();
 });
