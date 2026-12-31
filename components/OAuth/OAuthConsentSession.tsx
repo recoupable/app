@@ -188,8 +188,10 @@ export default function OAuthConsentSession({
           <p role="status">Loading sign-in…</p>
         ) : !authenticated ? (
           <>
-            <p className="mx-auto mb-5 max-w-64 text-balance text-center text-sm leading-5 text-muted-foreground">
-              Review the app’s permissions before you connect.
+            <p className="mx-auto mb-5 text-pretty text-center text-sm leading-5 text-muted-foreground">
+              Sign in to connect your Recoup account to the app you’re using.
+              Next, you’ll see what it can do and decide whether to allow
+              access.
             </p>
             <Button
               onClick={() => startLogin(false)}
