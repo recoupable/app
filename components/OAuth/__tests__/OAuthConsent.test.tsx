@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ensureAccount } from "@/lib/accounts/ensureAccount";
 import OAuthConsent from "../OAuthConsent";
 
 const { auth, load, decide } = vi.hoisted(() => ({
@@ -27,6 +28,7 @@ vi.mock("@privy-io/react-auth", () => ({ usePrivy: () => auth }));
 vi.mock("@/lib/oauth/createConsentClient", () => ({
   createConsentClient: () => ({ load, decide }),
 }));
+vi.mock("@/lib/accounts/ensureAccount", () => ({ ensureAccount: vi.fn() }));
 const details = {
   csrf: "nonce",
   clientName: "Test agent",
@@ -239,4 +241,61 @@ it("does not redirect for a decision belonging to the previous interaction", asy
   } finally {
     window.history.replaceState(null, "", originalUrl);
   }
+});
+
+it("waits for explicit signup to finish before showing the original permissions", async () => {
+  auth.authenticated = false;
+  const request = (
+    <OAuthConsent
+      issuer="https://api.example/api/oauth"
+      interaction="original"
+    />
+  );
+  const view = render(request);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Create a Recoup account" }),
+  );
+  expect(auth.login).toHaveBeenCalledOnce();
+  expect(ensureAccount).not.toHaveBeenCalled();
+  vi.mocked(ensureAccount)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ account_id: "alice" } as Awaited<
+      ReturnType<typeof ensureAccount>
+    >);
+  auth.authenticated = true;
+  view.rerender(
+    <OAuthConsent
+      issuer="https://api.example/api/oauth"
+      interaction="original"
+    />,
+  );
+  await screen.findByRole("alert");
+  expect(load).not.toHaveBeenCalled();
+  expect(ensureAccount).toHaveBeenCalledWith({
+    email: "alice@example.test",
+    accessToken: "token",
+    apiOrigin: "https://api.example",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByRole("button", { name: "Allow access" });
+  expect(load).toHaveBeenCalledOnce();
+  expect(decide).not.toHaveBeenCalled();
+});
+
+it("keeps regular sign-in separate after dismissing signup", async () => {
+  auth.authenticated = false;
+  const view = render(
+    <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Create a Recoup account" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Sign in to Recoup" }));
+  auth.authenticated = true;
+  view.rerender(
+    <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
+  );
+  await screen.findByRole("button", { name: "Allow access" });
+  expect(ensureAccount).not.toHaveBeenCalled();
+  expect(decide).not.toHaveBeenCalled();
 });

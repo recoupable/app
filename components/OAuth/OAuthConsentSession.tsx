@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { usePrivy } from "@privy-io/react-auth";
 import { Check, ChevronDown } from "lucide-react";
 import LogoIcon from "@/components/Logo/LogoIcon";
+import { ensureAccount } from "@/lib/accounts/ensureAccount";
 import { Button } from "@/components/ui/button";
 import {
   createConsentClient,
@@ -14,12 +15,18 @@ export default function OAuthConsentSession({
   issuer,
   interaction,
   auth,
+  creatingAccount,
+  startLogin,
+  clearSignup,
 }: {
   issuer: string;
   interaction: string;
   auth: ReturnType<typeof usePrivy>;
+  creatingAccount: boolean;
+  startLogin: (createAccount: boolean) => void;
+  clearSignup: () => void;
 }) {
-  const { ready, authenticated, user, login, logout, getAccessToken } = auth;
+  const { ready, authenticated, user, logout, getAccessToken } = auth;
   const client = useMemo(
     () => createConsentClient(issuer, interaction),
     [issuer, interaction],
@@ -41,6 +48,8 @@ export default function OAuthConsentSession({
     };
   }, []);
   const userId = user?.id;
+  const email = user?.email?.address;
+  const [retry, setRetry] = useState(0);
   const metadata =
     loaded?.userId === userId &&
     loaded?.issuer === issuer &&
@@ -56,6 +65,25 @@ export default function OAuthConsentSession({
         setError("");
         const token = await getAccessToken();
         if (!token) throw new Error("Sign in again to connect your account.");
+        if (abort.signal.aborted) return;
+        if (creatingAccount) {
+          if (!email)
+            throw new Error("Verify your email to create a Recoup account.");
+          try {
+            const account = await ensureAccount({
+              email,
+              accessToken: token,
+              apiOrigin: new URL(issuer).origin,
+            });
+            if (!account?.account_id) throw new Error();
+          } catch {
+            throw new Error(
+              "We couldn’t finish creating your account. Please try again.",
+            );
+          }
+          if (!abort.signal.aborted) clearSignup();
+          return;
+        }
         const result = await client.load(token, abort.signal);
         if (!abort.signal.aborted)
           setLoaded({ userId, issuer, interaction, metadata: result });
@@ -71,6 +99,10 @@ export default function OAuthConsentSession({
     return () => abort.abort();
   }, [
     ready,
+    creatingAccount,
+    clearSignup,
+    email,
+    retry,
     authenticated,
     userId,
     getAccessToken,
@@ -139,6 +171,7 @@ export default function OAuthConsentSession({
                   setLoaded(undefined);
                   setError("");
                   await logout();
+                  clearSignup();
                 }}
                 className="min-h-11 shrink-0 rounded-md px-1 underline decoration-white/70 underline-offset-4 hover:decoration-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-50"
               >
@@ -153,15 +186,25 @@ export default function OAuthConsentSession({
           ) : !authenticated ? (
             <>
               <p className="text-sm text-muted-foreground">
-                Sign in to your existing Recoup account to review this agent’s
-                permissions.
+                Sign in to review the app’s permissions before you decide
+                whether to connect.
               </p>
               <Button
-                onClick={() => login()}
+                onClick={() => startLogin(false)}
                 className={`w-full ${consentActionClass}`}
               >
                 Sign in to Recoup
               </Button>
+              <p className="text-center text-sm text-muted-foreground">
+                New here?{" "}
+                <button
+                  type="button"
+                  className="rounded-sm font-medium text-brand-link underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+                  onClick={() => startLogin(true)}
+                >
+                  Create a Recoup account
+                </button>
+              </p>
             </>
           ) : (
             <>
@@ -252,9 +295,23 @@ export default function OAuthConsentSession({
                   </div>
                 </>
               ) : (
-                !error && <p role="status">Loading requested permissions…</p>
+                !error && (
+                  <p role="status">
+                    {creatingAccount
+                      ? "Setting up your account and loading permissions…"
+                      : "Loading requested permissions…"}
+                  </p>
+                )
               )}
             </>
+          )}
+          {error && creatingAccount && authenticated && (
+            <Button
+              variant="outline"
+              onClick={() => setRetry((count) => count + 1)}
+            >
+              Try again
+            </Button>
           )}
           {error && (
             <p role="alert" className="text-sm text-destructive">
