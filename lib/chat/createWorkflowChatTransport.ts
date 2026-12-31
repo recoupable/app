@@ -8,6 +8,7 @@ import {
   WorkflowChatTransport,
   type WorkflowChatTransportOptions,
 } from "@workflow/ai";
+import { PacedWorkflowChatTransport } from "./PacedWorkflowChatTransport";
 import type { createSnapshotConsumer } from "@/lib/intelligent-ui/chat/createSnapshotConsumer";
 import { settleSnapshotReconnect } from "@/lib/intelligent-ui/chat/settleSnapshotReconnect";
 import type { CatalogSurfaceRequest } from "@/lib/intelligent-ui/chat/getChatCatalogHost";
@@ -299,7 +300,7 @@ export function createWorkflowChatTransport<UI_MESSAGE extends UIMessage>({
         typeof candidate.onRejected === "function"
           ? (candidate as ChatAdmissionMetadata)
           : undefined;
-      const stream = await new WorkflowChatTransport(
+      const stream = await new PacedWorkflowChatTransport(
         transportOptions(
           operation,
           pending?.bind,
@@ -343,7 +344,7 @@ export function createWorkflowChatTransport<UI_MESSAGE extends UIMessage>({
           operation.readerController.signal,
           ...(readerSignal ? [readerSignal] : []),
         ]);
-        const stream = await new WorkflowChatTransport(
+        const stream = await new PacedWorkflowChatTransport(
           transportOptions(
             operation,
             pending?.bind,
