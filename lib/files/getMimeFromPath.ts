@@ -13,6 +13,7 @@ const mimeByExt: Record<string, string> = {
   gif: "image/gif",
   webp: "image/webp",
   svg: "image/svg+xml",
+  pdf: "application/pdf",
 };
 
 export const getMimeFromPath = (path: string): string => {

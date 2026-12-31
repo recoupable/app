@@ -17,7 +17,7 @@ export function ChatInput({
     hasPendingUploads,
     messages,
     status,
-    isLoadingSignedUrls,
+    isReadingMentionedFiles,
     handleSendMessage,
     isGeneratingResponse,
     workspaceStatus,
@@ -27,6 +27,7 @@ export function ChatInput({
     textAttachments,
     attachments,
     sendError,
+    hasUnsupportedMention,
     failedDraftPreview,
     hasFailedSubmission,
     retrySendMessage,
@@ -45,7 +46,6 @@ export function ChatInput({
     (!hasContent ||
       isDisabled ||
       hasPendingUploads ||
-      isLoadingSignedUrls ||
       workspaceStatus === "off" ||
       stopState?.status === "error" ||
       !!hasFailedSubmission);
@@ -55,6 +55,10 @@ export function ChatInput({
 
     // Allow stop action regardless of input state
     if (isGeneratingResponse) {
+      // The text box submits without a submitter; the Stop button is one. Enter
+      // again before this message is dispatched repeats Send, it is not Stop.
+      const { submitter } = event.nativeEvent as SubmitEvent;
+      if (isReadingMentionedFiles && !submitter) return;
       stop();
       return;
     }
@@ -114,6 +118,7 @@ export function ChatInput({
               </button>
             ) : (
               sendError &&
+              !hasUnsupportedMention &&
               !isGeneratingResponse && (
                 <button
                   type="button"

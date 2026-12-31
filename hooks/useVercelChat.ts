@@ -34,8 +34,7 @@ import { useSandboxAccountScope } from "./useSandboxAccountScope";
 import { TextAttachment } from "@/types/textAttachment";
 import { formatTextAttachments } from "@/lib/chat/formatTextAttachments";
 import { useDeleteTrailingMessages } from "./useDeleteTrailingMessages";
-import { getFileContents } from "@/lib/sandboxes/getFileContents";
-import getMimeFromPath from "@/lib/files/getMimeFromPath";
+import { readMentionedFiles } from "@/lib/chat/readMentionedFiles";
 import { getChatPath } from "@/lib/chat/getChatPath";
 import { useInitialMessageAutoSend } from "./useInitialMessageAutoSend";
 import { usePersistSelectedModel } from "./usePersistSelectedModel";
@@ -75,8 +74,8 @@ interface SubmittedChatDraft {
   revision: number;
   attachments: FileUIPart[];
   textAttachments: TextAttachment[];
-  mentionAttachments: FileUIPart[];
-  mentionTextContext: string;
+  /** Ids, not contents: every attempt, retries included, reads them again. */
+  mentionedFileIds?: string[];
   onAccepted?: () => void;
 }
 
@@ -134,7 +133,17 @@ export function useVercelChat({
   const [{ value: input, revision: renderInputRevision }, updateInput] =
     useState({ value: "", revision: 0 });
   const inputRevision = useRef(0);
-  const [sendError, setSendError] = useState<string>();
+  // An unread draft is kept with its error, so replacing the error drops both.
+  const [sendFailure, updateSendFailure] = useState<{
+    message: string;
+    unreadDraft?: SubmittedChatDraft;
+    unsupportedMention?: boolean;
+  }>();
+  const setSendError = useCallback(
+    (message?: string, unreadDraft?: SubmittedChatDraft) =>
+      updateSendFailure(message ? { message, unreadDraft } : undefined),
+    [updateSendFailure],
+  );
   const [sendErrorStatus, setSendErrorStatus] = useState<number>();
   const [failedDraft, updateFailedDraft] = useState<SubmittedChatDraft>();
   const failedDraftRef = useRef<SubmittedChatDraft | undefined>(undefined);
@@ -146,6 +155,7 @@ export function useVercelChat({
     [updateFailedDraft],
   );
   const [preparing, setPreparing] = useState(false);
+  const [isReadingMentionedFiles, setIsReadingMentionedFiles] = useState(false);
   const [initialAutoSendCancelled, setInitialAutoSendCancelled] =
     useState(false);
   const [stopState, setStopState] = useState<{
@@ -242,6 +252,7 @@ export function useVercelChat({
     // retain the current draft and server Stop state.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPreparing(false);
+    setIsReadingMentionedFiles(false);
     setInitialAutoSendCancelled(false);
     setSendError(undefined);
     setSendErrorStatus(undefined);
@@ -250,7 +261,7 @@ export function useVercelChat({
     return () => {
       mounted.current = false;
     };
-  }, [requestScope, setFailedDraft]);
+  }, [requestScope, setFailedDraft, setSendError]);
   const {
     transport,
     getHeaders,
@@ -295,12 +306,19 @@ export function useVercelChat({
       unacceptedIds.current.clear();
       pendingAdmissionIds.current.clear();
       setPreparing(false);
+      setIsReadingMentionedFiles(false);
       setSendError(undefined);
       setSendErrorStatus(undefined);
       setFailedDraft(undefined);
       setStopState({ status: "idle" });
     }
-  }, [sessionId, workflowChatId, requestLifecycle, setFailedDraft]);
+  }, [
+    sessionId,
+    workflowChatId,
+    requestLifecycle,
+    setFailedDraft,
+    setSendError,
+  ]);
   // Each callback closes over a render-owned binding. Only its committed
   // generation may act; invoking an old closure cannot adopt the current host.
   const actionBinding = useMemo(
@@ -322,9 +340,21 @@ export function useVercelChat({
       if (!isActionCurrent()) return;
       inputRevision.current++;
       updateInput({ value, revision: inputRevision.current });
+      updateSendFailure((failure) =>
+        failure?.unreadDraft || failure?.unsupportedMention
+          ? undefined
+          : failure,
+      );
     },
-    [isActionCurrent, updateInput],
+    [isActionCurrent, updateInput, updateSendFailure],
   );
+  useEffect(() => {
+    // Changing the attachments changes the draft, as typing does.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    updateSendFailure((failure) =>
+      failure?.unsupportedMention ? undefined : failure,
+    );
+  }, [attachments, textAttachments, updateSendFailure]);
   const captureSendIntent = useCallback(() => {
     if (!isActionCurrent() || !fileScopeReady || !isFileScopeCurrent())
       return () => false;
@@ -381,21 +411,23 @@ export function useVercelChat({
   const { files: allArtistFiles = [] } = useArtistFilesForMentions();
 
   // Extract mentioned file ids from input markup '@[display](id)'
-  const selectedFileIds = useMemo(() => {
+  const selectedFileKey = useMemo(() => {
     const ids = new Set<string>();
     const regex = /@\[[^\]]+\]\(([^)]+)\)/g;
     let match: RegExpExecArray | null;
     while ((match = regex.exec(input))) {
       if (match[1]) ids.add(match[1]);
     }
-    return Array.from(ids);
+    return JSON.stringify(Array.from(ids));
   }, [input]);
-
-  // Resolve selected sandbox files for mention context and file attachments.
-  const [mentionAttachments, setMentionAttachments] = useState<FileUIPart[]>(
-    [],
+  // Same array until the mentions change, so typing does not restart reads.
+  const selectedFileIds = useMemo<string[]>(
+    () => JSON.parse(selectedFileKey),
+    [selectedFileKey],
   );
-  const [mentionTextContext, setMentionTextContext] = useState("");
+
+  // Check early that mentioned files can be read. The contents are not kept:
+  // a file can change until Send, so Send reads them itself.
   const [isLoadingSignedUrls, setIsLoadingSignedUrls] = useState(false);
   const mentionRequestScope = JSON.stringify([
     fileScopeKey,
@@ -407,97 +439,60 @@ export function useVercelChat({
   const [resolvedMentionScope, setResolvedMentionScope] = useState<
     string | null
   >(null);
+  const mentionCheck = useRef<AbortController | undefined>(undefined);
+  const sendRead = useRef<AbortController | undefined>(undefined);
+  const queuedSend = useRef<
+    { isCurrent: () => boolean; draft: SubmittedChatDraft } | undefined
+  >(undefined);
+  useLayoutEffect(() => () => sendRead.current?.abort(), [requestScope]);
 
   useEffect(() => {
+    const controller = new AbortController();
     let cancelled = false;
     const run = async () => {
       setResolvedMentionScope(null);
-      if (!fileScopeReady || !isFileScopeCurrent()) return;
-      if (!selectedFileIds.length) {
-        if (!cancelled)
-          setMentionAttachments((prev) => (prev.length ? [] : prev));
-        if (!cancelled) setMentionTextContext((prev) => (prev ? "" : prev));
-        if (!cancelled) setIsLoadingSignedUrls((prev) => (prev ? false : prev));
+      const selected = allArtistFiles.filter((file) =>
+        selectedFileIds.includes(file.id),
+      );
+      if (
+        !fileScopeReady ||
+        !isFileScopeCurrent() ||
+        !selected.length ||
+        selected.length !== selectedFileIds.length
+      ) {
+        setIsLoadingSignedUrls(false);
         return;
       }
-
-      const idSet = new Set(selectedFileIds);
-      const selected = allArtistFiles.filter((f) => idSet.has(f.id));
-      // Never silently omit an unavailable file from the selected mentions.
-      if (selected.length !== selectedFileIds.length) {
-        if (!cancelled)
-          setMentionAttachments((prev) => (prev.length ? [] : prev));
-        if (!cancelled) setMentionTextContext((prev) => (prev ? "" : prev));
-        if (!cancelled) setIsLoadingSignedUrls((prev) => (prev ? false : prev));
-        return;
-      }
-
+      mentionCheck.current = controller;
+      setIsLoadingSignedUrls(true);
       try {
-        if (!cancelled) setIsLoadingSignedUrls(true);
-
         const accessToken = await getAccessToken();
         if (cancelled || !isFileScopeCurrent()) return;
-        if (!accessToken) {
+        if (!accessToken)
           throw new Error("Please sign in to attach mentioned files");
+        await readMentionedFiles({
+          files: selected,
+          accessToken,
+          accountId: accountIdOverride,
+          signal: controller.signal,
+        });
+        if (!cancelled && isFileScopeCurrent())
+          setResolvedMentionScope(mentionRequestScope);
+      } catch (error) {
+        if (!controller.signal.aborted) console.error(error);
+        controller.abort();
+      } finally {
+        if (!cancelled) {
+          mentionCheck.current = undefined;
+          setIsLoadingSignedUrls(false);
         }
-
-        const results = await Promise.all(
-          selected.map(async (f) => {
-            const fileResult = await getFileContents(accessToken, f.path, {
-              accountId: accountIdOverride,
-            });
-            const mimeType = f.mime_type || getMimeFromPath(f.path);
-            return {
-              path: f.path,
-              mimeType,
-              content: fileResult.content,
-              dataUrl: fileResult.imageUrl,
-            };
-          }),
-        );
-        if (cancelled || !isFileScopeCurrent()) return;
-
-        const nextAttachments: FileUIPart[] = [];
-        const textBlocks: string[] = [];
-        for (const result of results) {
-          if (
-            result.dataUrl &&
-            (result.mimeType === "application/pdf" ||
-              result.mimeType.startsWith("image/"))
-          ) {
-            nextAttachments.push({
-              type: "file",
-              url: result.dataUrl,
-              mediaType: result.mimeType,
-            });
-            continue;
-          }
-
-          if (result.content) {
-            textBlocks.push(
-              `[Mentioned File: ${result.path}]\n${result.content}`,
-            );
-          }
-        }
-
-        if (!cancelled) setMentionAttachments(nextAttachments);
-        if (!cancelled)
-          setMentionTextContext(
-            textBlocks.length ? textBlocks.join("\n\n") : "",
-          );
-        if (!cancelled) setIsLoadingSignedUrls(false);
-        if (!cancelled) setResolvedMentionScope(mentionRequestScope);
-      } catch (e) {
-        console.error(e);
-        if (!cancelled)
-          setMentionAttachments((prev) => (prev.length ? [] : prev));
-        if (!cancelled) setMentionTextContext((prev) => (prev ? "" : prev));
-        if (!cancelled) setIsLoadingSignedUrls((prev) => (prev ? false : prev));
       }
     };
     run();
     return () => {
       cancelled = true;
+      mentionCheck.current = undefined;
+      controller.abort();
     };
   }, [
     selectedFileIds,
@@ -591,6 +586,7 @@ export function useVercelChat({
     setInitialAutoSendCancelled(true);
     stopBlockedRef.current = true;
     cancelPendingResume();
+    sendRead.current?.abort();
     requestLifecycle.cancelPreparation();
     if (cancelledPreparationIds?.size) {
       cancelledPreparationIds.forEach((messageId) =>
@@ -601,6 +597,7 @@ export function useVercelChat({
       );
     }
     setPreparing(false);
+    setIsReadingMentionedFiles(false);
     setStopState({ status: "stopping", message: "Stopping response…" });
     const operation = (async () => {
       let httpStatus: number | undefined;
@@ -770,6 +767,7 @@ export function useVercelChat({
     isCurrent: () => boolean,
     onDispatch: (ids: { chatId: string; sessionId?: string }) => void,
     draft: SubmittedChatDraft,
+    mentioned?: Awaited<ReturnType<typeof readMentionedFiles>>,
   ) => {
     e.preventDefault();
     cancelPendingResume(true);
@@ -782,8 +780,7 @@ export function useVercelChat({
     // Combine all attachments
     const combined: FileUIPart[] = [];
     if (draft.attachments.length > 0) combined.push(...draft.attachments);
-    if (draft.mentionAttachments.length > 0)
-      combined.push(...draft.mentionAttachments);
+    if (mentioned) combined.push(...mentioned.attachments);
 
     // Separate audio files (can't be sent to AI as file parts)
     const audioAttachments = combined.filter((f) =>
@@ -803,8 +800,8 @@ export function useVercelChat({
     }
 
     // Prepend mentioned sandbox file text content.
-    if (draft.mentionTextContext) {
-      messageText = draft.mentionTextContext + "\n\n" + messageText;
+    if (mentioned?.textContext) {
+      messageText = mentioned.textContext + "\n\n" + messageText;
     }
 
     // Prepend audio URLs
@@ -899,8 +896,6 @@ export function useVercelChat({
           (part): part is FileUIPart => part.type === "file",
         ),
         textAttachments: [],
-        mentionAttachments: [],
-        mentionTextContext: "",
       },
     );
   };
@@ -923,8 +918,6 @@ export function useVercelChat({
         revision: -1,
         attachments: [],
         textAttachments: [],
-        mentionAttachments: [],
-        mentionTextContext: "",
       },
     );
   };
@@ -957,6 +950,7 @@ export function useVercelChat({
 
   const isGeneratingResponse =
     preparing ||
+    isReadingMentionedFiles ||
     stopState.status === "stopping" ||
     ["streaming", "submitted"].includes(status);
 
@@ -988,14 +982,17 @@ export function useVercelChat({
         );
       return false;
     }
-    if (
-      !retryDraft &&
-      selectedFileIds.length &&
-      resolvedMentionScope !== mentionRequestScope
-    ) {
+    const mentionedFileIds = retryDraft
+      ? (retryDraft.mentionedFileIds ?? [])
+      : selectedFileIds;
+    const mentionedFiles = allArtistFiles.filter((file) =>
+      mentionedFileIds.includes(file.id),
+    );
+    // Never silently omit an unavailable file from the selected mentions.
+    if (mentionedFiles.length !== mentionedFileIds.length) {
       if (isActionCurrent())
         setSendError(
-          "Mentioned files are not ready for this account. Wait for them to load, or remove the file mentions.",
+          "Mentioned files are not available for this account. Wait for them to load, or remove the file mentions.",
         );
       return false;
     }
@@ -1011,17 +1008,23 @@ export function useVercelChat({
       return false;
     const isCurrent = captureSendIntent();
     if (!isCurrent()) return false;
-    cancelPendingResume(true);
-    let didSend = false;
     const submittedDraft = retryDraft ?? {
       input,
       revision: renderInputRevision,
       attachments,
       textAttachments,
-      mentionAttachments,
-      mentionTextContext,
+      mentionedFileIds,
       onAccepted: onDraftAccepted,
     };
+    if (mentionedFiles.length && mentionCheck.current) {
+      // That read may predate an edit. Drop it and send once it has settled.
+      queuedSend.current = { isCurrent, draft: submittedDraft };
+      setIsReadingMentionedFiles(true);
+      mentionCheck.current.abort();
+      return false;
+    }
+    cancelPendingResume(true);
+    let didSend = false;
 
     await submitOnce(async () => {
       if (!isCurrent()) return;
@@ -1033,6 +1036,56 @@ export function useVercelChat({
       setSendErrorStatus(undefined);
       setStopState({ status: "idle" });
       try {
+        let mentioned;
+        if (mentionedFiles.length) {
+          const accessToken = await getAccessToken();
+          if (!isCurrent()) return;
+          if (!accessToken)
+            throw new Error("Please sign in to attach mentioned files");
+          const controller = new AbortController();
+          sendRead.current = controller;
+          setIsReadingMentionedFiles(true);
+          try {
+            mentioned = await readMentionedFiles({
+              files: mentionedFiles,
+              accessToken,
+              accountId: accountIdOverride,
+              signal: controller.signal,
+            });
+          } catch {
+            // One failure decides it; do not leave the other reads running.
+            controller.abort();
+            if (!isCurrent()) return;
+            // Text typed since has replaced this draft in the composer.
+            if (submittedDraft.revision !== inputRevision.current)
+              setFailedDraft(submittedDraft);
+            setSendError(
+              "Couldn’t read the mentioned files, so nothing was sent. Retry, or remove the file mentions.",
+              failedDraftRef.current ? undefined : submittedDraft,
+            );
+            return;
+          } finally {
+            if (isCurrent()) setIsReadingMentionedFiles(false);
+          }
+          if (!isCurrent()) return;
+          if (mentioned.unsupported.length) {
+            // Retrying cannot help, so the draft goes back to the composer,
+            // ahead of any text typed since, where the mention can be removed.
+            setFailedDraft(undefined);
+            const revision = ++inputRevision.current;
+            updateInput(({ value }) => ({
+              value: value.startsWith(messageContent)
+                ? value
+                : [messageContent, value].filter(Boolean).join("\n\n"),
+              revision,
+            }));
+            updateSendFailure({
+              message: `${mentioned.unsupported.map((name) => `“${name}”`).join(", ")} can’t be attached, so nothing was sent. Only text files, images and PDFs can be mentioned. Remove the mention to send your message.`,
+              unsupportedMention: true,
+            });
+            return;
+          }
+        }
         if (
           !submittedDraft.regenerate &&
           earliestFailedUserMessageId &&
@@ -1070,6 +1123,7 @@ export function useVercelChat({
             }
           },
           submittedDraft,
+          mentioned,
         );
       } catch (error) {
         if (isCurrent() && attemptRef.current === attempt) {
@@ -1086,6 +1140,20 @@ export function useVercelChat({
     }, isCurrent);
     return didSend;
   };
+
+  const sendQueued = (queued: NonNullable<typeof queuedSend.current>) => {
+    queuedSend.current = undefined;
+    setIsReadingMentionedFiles(false);
+    if (queued.isCurrent())
+      void handleSendMessage(
+        { preventDefault() {} } as React.FormEvent<HTMLFormElement>,
+        queued.draft,
+      );
+  };
+  useEffect(() => {
+    if (queuedSend.current && !isLoadingSignedUrls)
+      sendQueued(queuedSend.current);
+  });
 
   const handleSendQueryMessages = async () => {
     await handleSendMessage({
@@ -1110,6 +1178,14 @@ export function useVercelChat({
     send: handleSendQueryMessages,
   });
 
+  // Retry may resend only the exact draft whose files could not be read.
+  const unreadDraft = sendFailure?.unreadDraft;
+  const canRetryRead =
+    !!unreadDraft &&
+    unreadDraft.revision === renderInputRevision &&
+    unreadDraft.attachments === attachments &&
+    unreadDraft.textAttachments === textAttachments;
+
   return {
     // States
     messages,
@@ -1118,7 +1194,8 @@ export function useVercelChat({
     isLoading,
     hasError,
     retryHistory,
-    sendError,
+    sendError: sendFailure?.message,
+    hasUnsupportedMention: !!sendFailure?.unsupportedMention,
     sendErrorStatus,
     failedDraftPreview:
       failedDraft && failedDraft.input !== input
@@ -1129,6 +1206,7 @@ export function useVercelChat({
       if (!isActionCurrent()) return;
       if (failedDraftRef.current)
         await handleSendMessage(event, failedDraftRef.current);
+      else if (canRetryRead) await handleSendMessage(event);
     },
     discardFailedSubmission: () => {
       if (!isActionCurrent()) return;
@@ -1140,6 +1218,7 @@ export function useVercelChat({
     isGeneratingResponse,
     model,
     isLoadingSignedUrls,
+    isReadingMentionedFiles,
     intelligentUI,
     captureSendIntent,
 

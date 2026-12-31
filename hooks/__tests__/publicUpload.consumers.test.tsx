@@ -254,6 +254,25 @@ it("valid knowledge edits save only after the authenticated upload and pass a li
   expect(state.success).toHaveBeenCalledWith("Saved");
 });
 
+it.each([
+  ["notes.md", "text/markdown"],
+  ["scan.PDF", "text/plain"],
+])("an edited %s is uploaded and saved as %s", async (name, type) => {
+  const url = `https://old.example/${name}`;
+  state.artist.bases = [{ name, url, type: "text/plain" }];
+  fetchMock.mockResolvedValue(receipt(new File(["edited"], name, { type })));
+  const { result } = renderHook(() =>
+    useSaveKnowledgeEdit({ name, url, editedText: "edited" }),
+  );
+  await act(async () => {
+    expect(await result.current.handleSave()).toBe(true);
+  });
+  expect(state.artist.saveSetting).toHaveBeenCalledWith(
+    [expect.objectContaining({ name, type })],
+    expect.any(Function),
+  );
+});
+
 it("invalid JSON does not upload and gives an actionable correction", async () => {
   const { result } = renderHook(() =>
     useSaveKnowledgeEdit({

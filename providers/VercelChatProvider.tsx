@@ -27,6 +27,8 @@ interface VercelChatContextType {
   retryHistory?: () => void;
   sendError?: string;
   sendErrorStatus?: number;
+  /** The send error names a file that can never be attached; no Retry. */
+  hasUnsupportedMention?: boolean;
   failedDraftPreview?: string;
   hasFailedSubmission?: boolean;
   retrySendMessage?: (event: React.FormEvent<HTMLFormElement>) => Promise<void>;
@@ -40,6 +42,8 @@ interface VercelChatContextType {
   isMessagePendingAdmission?: (messageId: string) => boolean;
   isGeneratingResponse: boolean;
   isLoadingSignedUrls: boolean;
+  /** A send is waiting for its mentioned files; nothing is dispatched yet. */
+  isReadingMentionedFiles?: boolean;
   handleSendMessage: (event: React.FormEvent<HTMLFormElement>) => Promise<void>;
   stop: UseChatHelpers<UIMessage>["stop"];
   setInput: (input: string) => void;
@@ -149,6 +153,7 @@ export function VercelChatProvider({
     retryHistory,
     sendError,
     sendErrorStatus,
+    hasUnsupportedMention,
     failedDraftPreview,
     hasFailedSubmission,
     retrySendMessage,
@@ -158,6 +163,7 @@ export function VercelChatProvider({
     isMessagePendingAdmission,
     isGeneratingResponse,
     isLoadingSignedUrls,
+    isReadingMentionedFiles,
     handleSendMessage,
     stop,
     setInput,
@@ -211,6 +217,7 @@ export function VercelChatProvider({
     retryHistory,
     sendError,
     sendErrorStatus,
+    hasUnsupportedMention,
     failedDraftPreview,
     hasFailedSubmission,
     retrySendMessage,
@@ -220,6 +227,7 @@ export function VercelChatProvider({
     isMessagePendingAdmission,
     isGeneratingResponse,
     isLoadingSignedUrls,
+    isReadingMentionedFiles,
     handleSendMessage: async (event) => {
       await handleSendMessage(event);
     },
