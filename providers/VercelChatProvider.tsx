@@ -40,6 +40,8 @@ interface VercelChatContextType {
   isMessagePendingAdmission?: (messageId: string) => boolean;
   isGeneratingResponse: boolean;
   isLoadingSignedUrls: boolean;
+  /** A send is waiting for its mentioned files; nothing is dispatched yet. */
+  isReadingMentionedFiles?: boolean;
   handleSendMessage: (event: React.FormEvent<HTMLFormElement>) => Promise<void>;
   stop: UseChatHelpers<UIMessage>["stop"];
   setInput: (input: string) => void;
@@ -158,6 +160,7 @@ export function VercelChatProvider({
     isMessagePendingAdmission,
     isGeneratingResponse,
     isLoadingSignedUrls,
+    isReadingMentionedFiles,
     handleSendMessage,
     stop,
     setInput,
@@ -220,6 +223,7 @@ export function VercelChatProvider({
     isMessagePendingAdmission,
     isGeneratingResponse,
     isLoadingSignedUrls,
+    isReadingMentionedFiles,
     handleSendMessage: async (event) => {
       await handleSendMessage(event);
     },

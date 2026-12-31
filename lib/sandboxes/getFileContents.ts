@@ -25,7 +25,11 @@ interface FileContentsResult {
 export async function getFileContents(
   accessToken: string,
   path: string,
-  options?: { includeRevision?: boolean; accountId?: string | null },
+  options?: {
+    includeRevision?: boolean;
+    accountId?: string | null;
+    signal?: AbortSignal;
+  },
 ): Promise<FileContentsResult> {
   if (options?.includeRevision && options.accountId)
     throw new Error("Files for a selected account are read-only.");
@@ -47,6 +51,7 @@ export async function getFileContents(
       Authorization: `Bearer ${accessToken}`,
     },
     cache: "no-store",
+    ...(options?.signal && { signal: options.signal }),
   });
 
   const data: GetFileContentsResponse = await response.json();
