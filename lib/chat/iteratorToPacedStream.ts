@@ -1,18 +1,30 @@
-/** Leaves about half of a 60 Hz frame for React and paint. */
-const WORK_BUDGET_MS = 8;
+/** Main-thread time given to the replay before each frame. */
+const WORK_PER_FRAME_MS = 2;
 
 /**
- * One macrotask turn. Chrome clamps chained `setTimeout(0)` to about 4 ms, and
- * to about a second in a hidden tab; a message task has neither limit.
+ * Resolves in a new task once the browser has had a chance to paint, so typing,
+ * clicks and rendering always get the rest of the frame. A hidden tab paints
+ * nothing and runs neither frames nor prompt timers, so there it only takes a
+ * message task, which is not throttled; a tab hidden mid-wait moves on at once.
  */
-const yieldToBrowser = () =>
+const yieldUntilPainted = () =>
   new Promise<void>((resolve) => {
     const { port1, port2 } = new MessageChannel();
     port1.onmessage = () => {
       port1.close();
       resolve();
     };
-    port2.postMessage(null);
+    if (document.visibilityState !== "visible") {
+      port2.postMessage(null);
+      return;
+    }
+    const proceed = () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", proceed);
+      port2.postMessage(null);
+    };
+    const frame = requestAnimationFrame(proceed);
+    document.addEventListener("visibilitychange", proceed);
   });
 
 /**
@@ -33,15 +45,17 @@ export function iteratorToPacedStream<T>(
   const canPaint = typeof window !== "undefined";
   let lastYield = performance.now();
   let onAbort: (() => void) | undefined;
+  const stopListening = () => {
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
+  };
 
   return new ReadableStream<T>({
     start(controller) {
       if (!signal) return;
-      const fail = () =>
-        controller.error(signal.reason || new Error("Aborted"));
-      if (signal.aborted) return fail();
+      if (signal.aborted) return controller.error(signal.reason);
       onAbort = () => {
-        fail();
+        stopListening();
+        controller.error(signal.reason);
         void iterator.return(undefined);
       };
       signal.addEventListener("abort", onAbort);
@@ -49,18 +63,22 @@ export function iteratorToPacedStream<T>(
     async pull(controller) {
       try {
         const { value, done } = await iterator.next();
-        if (done) return controller.close();
+        if (done) {
+          stopListening();
+          return controller.close();
+        }
         controller.enqueue(value);
-        if (canPaint && performance.now() - lastYield >= WORK_BUDGET_MS) {
-          await yieldToBrowser();
+        if (canPaint && performance.now() - lastYield >= WORK_PER_FRAME_MS) {
+          await yieldUntilPainted();
           lastYield = performance.now();
         }
       } catch (error) {
+        stopListening();
         controller.error(error);
       }
     },
     async cancel() {
-      if (onAbort) signal?.removeEventListener("abort", onAbort);
+      stopListening();
       await iterator.return(undefined);
     },
   });

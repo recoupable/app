@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import type { UIMessageChunk } from "ai";
+import type { UIMessage, UIMessageChunk } from "ai";
+import { WorkflowChatTransport } from "@workflow/ai";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createWorkflowChatTransport } from "@/lib/chat/createWorkflowChatTransport";
 
@@ -79,7 +80,7 @@ it.each([0.1, 0.5, 0.9])(
   },
 );
 
-it("does not pause per chunk on a sent message, and continues it by index", async () => {
+it("leaves a sent message on the package's own path, chunk for chunk", async () => {
   const cut = 200;
   const request = vi
     .fn()
@@ -91,6 +92,7 @@ it("does not pause per chunk on a sent message, and continues it by index", asyn
     )
     .mockImplementationOnce(async () => new Response(sse(cut, chunks.length)));
   vi.stubGlobal("fetch", request);
+  const packageSend = vi.spyOn(WorkflowChatTransport.prototype, "sendMessages");
   const stream = await transport().sendMessages({
     chatId: "chat",
     messages: [],
@@ -100,7 +102,7 @@ it("does not pause per chunk on a sent message, and continues it by index", asyn
   });
   expect(await readAll(stream)).toEqual(chunks);
   expect(startIndexes(request)).toEqual([null, String(cut)]);
-  expect(timers).not.toHaveBeenCalled();
+  expect(packageSend).toHaveBeenCalledOnce();
 });
 
 it("stops mid-replay with the abort reason and delivers nothing further", async () => {
@@ -123,3 +125,53 @@ it("stops mid-replay with the abort reason and delivers nothing further", async 
     })(),
   ).rejects.toMatchObject({ name: "AbortError", message: "Stopped" });
 });
+
+it.each([
+  ["missing", undefined],
+  ["no longer an async generator", async () => new ReadableStream()],
+])(
+  "replays through the package itself when its generator is %s",
+  async (_shape, replacement) => {
+    // Stand-in for a changed package: its public method still works, but the
+    // private one this app would like to use does not.
+    const { reconnectToStream } = WorkflowChatTransport.prototype;
+    const original = Reflect.get(
+      WorkflowChatTransport.prototype,
+      "reconnectToStreamIterator",
+    );
+    const packageReconnect = vi
+      .spyOn(WorkflowChatTransport.prototype, "reconnectToStream")
+      .mockImplementation(function (
+        this: WorkflowChatTransport<UIMessage>,
+        options,
+      ) {
+        Reflect.set(this, "reconnectToStreamIterator", original);
+        return reconnectToStream.call(this, options);
+      });
+    Reflect.set(
+      WorkflowChatTransport.prototype,
+      "reconnectToStreamIterator",
+      replacement,
+    );
+    try {
+      const cut = 250;
+      const request = vi
+        .fn()
+        .mockImplementationOnce(async () => new Response(sse(0, cut)))
+        .mockImplementationOnce(
+          async () => new Response(sse(cut, chunks.length)),
+        );
+      vi.stubGlobal("fetch", request);
+      const stream = await transport().reconnectToStream({ chatId: "chat" });
+      expect(await readAll(stream!)).toEqual(chunks);
+      expect(startIndexes(request)).toEqual(["0", String(cut)]);
+      expect(packageReconnect).toHaveBeenCalledOnce();
+    } finally {
+      Reflect.set(
+        WorkflowChatTransport.prototype,
+        "reconnectToStreamIterator",
+        original,
+      );
+    }
+  },
+);

@@ -23,21 +23,6 @@ const readAll = async (
   }
 };
 
-/** Counts the event-loop turns other work gets while the replay is running. */
-const countTurns = async (work: () => Promise<unknown>) => {
-  let turns = 0;
-  let running = true;
-  const turn = () => {
-    if (!running) return;
-    turns++;
-    setImmediate(turn);
-  };
-  setImmediate(turn);
-  await work();
-  running = false;
-  return turns;
-};
-
 let clock = 0;
 beforeEach(() => {
   clock = 0;
@@ -49,23 +34,78 @@ afterEach(() => {
 });
 
 describe("in a browser", () => {
-  beforeEach(() => vi.stubGlobal("window", {}));
-
-  it("keeps handing the main thread back during a long replay", async () => {
-    // 1 ms of work per chunk: 400 chunks are 400 ms, so about 25 to 50 frames.
-    const turns = await countTurns(() =>
-      readAll(iteratorToPacedStream(count(400)), () => clock++),
+  let frames: Array<() => void>;
+  let page: EventTarget & { visibilityState: string };
+  beforeEach(() => {
+    frames = [];
+    page = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("document", page);
+    vi.stubGlobal("requestAnimationFrame", (frame: () => void) =>
+      frames.push(frame),
     );
-    expect(turns).toBeGreaterThanOrEqual(25);
-    expect(turns).toBeLessThan(200);
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
   });
 
-  it("does not pause while there is still frame time left", async () => {
-    const channel = vi.fn();
-    vi.stubGlobal("MessageChannel", channel);
+  /** Reads everything; each chunk costs 1 ms of main-thread time. */
+  const replay = (total: number) => {
+    const received: number[] = [];
+    const done = (async () => {
+      const reader = iteratorToPacedStream(count(total)).getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        received.push(value);
+        clock++;
+      }
+    })();
+    return { received, done };
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+  it("waits for a painted frame after each small slice of work", async () => {
+    const { received, done } = replay(40);
+    await settle();
+    const firstSlice = received.length;
+    expect(firstSlice).toBeGreaterThan(0);
+    expect(firstSlice).toBeLessThan(10);
+    await settle();
+    expect(received).toHaveLength(firstSlice);
+    let painted = 0;
+    while (received.length < 40) {
+      frames.shift()!();
+      painted++;
+      await settle();
+    }
+    await done;
+    expect(painted).toBeGreaterThan(4);
+    expect(received).toEqual(Array.from({ length: 40 }, (_, i) => i));
+  });
+
+  it("never waits for a frame or a timer in a hidden tab", async () => {
+    page.visibilityState = "hidden";
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    const { received, done } = replay(400);
+    await done;
+    expect(received).toHaveLength(400);
+    expect(frames).toHaveLength(0);
+    expect(timer).not.toHaveBeenCalled();
+  });
+
+  it("carries on when the tab is hidden while waiting for a frame", async () => {
+    const { received, done } = replay(40);
+    await settle();
+    expect(received.length).toBeLessThan(40);
+    page.visibilityState = "hidden";
+    page.dispatchEvent(new Event("visibilitychange"));
+    await done;
+    expect(received).toEqual(Array.from({ length: 40 }, (_, i) => i));
+  });
+
+  it("does not pause while there is still work time left", async () => {
     const received = await readAll(iteratorToPacedStream(count(400)));
-    expect(received).toEqual(Array.from({ length: 400 }, (_, i) => i));
-    expect(channel).not.toHaveBeenCalled();
+    expect(received).toHaveLength(400);
+    expect(frames).toHaveLength(0);
   });
 });
 
@@ -123,4 +163,46 @@ it("closes the source and stops listening when the reader cancels", async () => 
   await reader.cancel();
   expect(closed).toHaveBeenCalledOnce();
   expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+});
+
+it("passes a falsy abort reason through unchanged", async () => {
+  const stop = new AbortController();
+  const reader = iteratorToPacedStream(count(100), stop.signal).getReader();
+  await reader.read();
+  stop.abort(0);
+  await expect(reader.read()).rejects.toBe(0);
+});
+
+it.each([
+  ["completes", () => count(3), undefined],
+  [
+    "fails",
+    async function* () {
+      yield 1;
+      throw new Error("source failed");
+    },
+    undefined,
+  ],
+  ["is aborted", () => count(100), new Error("stopped")],
+])("stops listening once the stream %s", async (_ending, source, reason) => {
+  const stop = new AbortController();
+  const listeners = new Set<unknown>();
+  const { addEventListener, removeEventListener } = AbortSignal.prototype;
+  vi.spyOn(stop.signal, "addEventListener").mockImplementation((...args) => {
+    listeners.add(args[1]);
+    addEventListener.apply(stop.signal, args);
+  });
+  vi.spyOn(stop.signal, "removeEventListener").mockImplementation((...args) => {
+    listeners.delete(args[1]);
+    removeEventListener.apply(stop.signal, args);
+  });
+  const reader = iteratorToPacedStream(source(), stop.signal).getReader();
+  await reader.read();
+  expect(listeners.size).toBe(1);
+  if (reason) stop.abort(reason);
+  const drain = async () => {
+    while (!(await reader.read()).done);
+  };
+  await drain().catch(() => undefined);
+  expect(listeners.size).toBe(0);
 });
