@@ -137,6 +137,7 @@ export function useVercelChat({
   const [sendFailure, updateSendFailure] = useState<{
     message: string;
     unreadDraft?: SubmittedChatDraft;
+    unsupportedMention?: boolean;
   }>();
   const setSendError = useCallback(
     (message?: string, unreadDraft?: SubmittedChatDraft) =>
@@ -340,11 +341,20 @@ export function useVercelChat({
       inputRevision.current++;
       updateInput({ value, revision: inputRevision.current });
       updateSendFailure((failure) =>
-        failure?.unreadDraft ? undefined : failure,
+        failure?.unreadDraft || failure?.unsupportedMention
+          ? undefined
+          : failure,
       );
     },
     [isActionCurrent, updateInput, updateSendFailure],
   );
+  useEffect(() => {
+    // Changing the attachments changes the draft, as typing does.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    updateSendFailure((failure) =>
+      failure?.unsupportedMention ? undefined : failure,
+    );
+  }, [attachments, textAttachments, updateSendFailure]);
   const captureSendIntent = useCallback(() => {
     if (!isActionCurrent() || !fileScopeReady || !isFileScopeCurrent())
       return () => false;
@@ -1058,6 +1068,23 @@ export function useVercelChat({
             if (isCurrent()) setIsReadingMentionedFiles(false);
           }
           if (!isCurrent()) return;
+          if (mentioned.unsupported.length) {
+            // Retrying cannot help, so the draft goes back to the composer,
+            // ahead of any text typed since, where the mention can be removed.
+            setFailedDraft(undefined);
+            const revision = ++inputRevision.current;
+            updateInput(({ value }) => ({
+              value: value.startsWith(messageContent)
+                ? value
+                : [messageContent, value].filter(Boolean).join("\n\n"),
+              revision,
+            }));
+            updateSendFailure({
+              message: `${mentioned.unsupported.map((name) => `“${name}”`).join(", ")} can’t be attached, so nothing was sent. Only text files, images and PDFs can be mentioned. Remove the mention to send your message.`,
+              unsupportedMention: true,
+            });
+            return;
+          }
         }
         if (
           !submittedDraft.regenerate &&
@@ -1168,6 +1195,7 @@ export function useVercelChat({
     hasError,
     retryHistory,
     sendError: sendFailure?.message,
+    hasUnsupportedMention: !!sendFailure?.unsupportedMention,
     sendErrorStatus,
     failedDraftPreview:
       failedDraft && failedDraft.input !== input

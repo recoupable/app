@@ -27,6 +27,7 @@ export function ChatInput({
     textAttachments,
     attachments,
     sendError,
+    hasUnsupportedMention,
     failedDraftPreview,
     hasFailedSubmission,
     retrySendMessage,
@@ -117,6 +118,7 @@ export function ChatInput({
               </button>
             ) : (
               sendError &&
+              !hasUnsupportedMention &&
               !isGeneratingResponse && (
                 <button
                   type="button"

@@ -27,6 +27,8 @@ interface VercelChatContextType {
   retryHistory?: () => void;
   sendError?: string;
   sendErrorStatus?: number;
+  /** The send error names a file that can never be attached; no Retry. */
+  hasUnsupportedMention?: boolean;
   failedDraftPreview?: string;
   hasFailedSubmission?: boolean;
   retrySendMessage?: (event: React.FormEvent<HTMLFormElement>) => Promise<void>;
@@ -151,6 +153,7 @@ export function VercelChatProvider({
     retryHistory,
     sendError,
     sendErrorStatus,
+    hasUnsupportedMention,
     failedDraftPreview,
     hasFailedSubmission,
     retrySendMessage,
@@ -214,6 +217,7 @@ export function VercelChatProvider({
     retryHistory,
     sendError,
     sendErrorStatus,
+    hasUnsupportedMention,
     failedDraftPreview,
     hasFailedSubmission,
     retrySendMessage,

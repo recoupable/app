@@ -14,6 +14,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createUIMessageStreamResponse, type UIMessage } from "ai";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatInput } from "@/components/VercelChat/ChatInput";
+import { getMimeFromPath } from "@/lib/files/getMimeFromPath";
 import {
   VercelChatProvider,
   useVercelChatContext,
@@ -95,7 +96,7 @@ const serve = (path: string, account: string | null) => {
     status: "success",
     ...(account && { account_id: account }),
     content: account ? `${account} ${value}` : value,
-    ...(path.endsWith(".png") && { encoding: "base64" }),
+    ...(/\.(png|pdf|mp4|zip)$/i.test(path) && { encoding: "base64" }),
   });
 };
 beforeEach(() => {
@@ -733,6 +734,172 @@ it("attaches a mentioned image next to a mentioned text file", async () => {
       text: `[Mentioned File: a.txt]\nA1\n\n${A} @[C](c.png) go`,
     },
   ]);
+});
+
+const PDF = "@[P](docs/Report.PDF)";
+const PNG = "@[C](c.png)";
+const CLIP = "@[V](clips/tour.mp4)";
+const ZIP = "@[Z](raw.zip)";
+const EMPTY = "@[E](empty.md)";
+const pdfPart = {
+  type: "file",
+  mediaType: "application/pdf",
+  url: "data:application/pdf;base64,JVBERi0=",
+};
+const pngPart = { ...image, url: "data:image/png;base64,T0xE" };
+/** Files typed from their names, as the real file list types them. */
+const mountMixed = () => {
+  ext.files = [
+    "a.txt",
+    "docs/Report.PDF",
+    "c.png",
+    "clips/tour.mp4",
+    "raw.zip",
+    "empty.md",
+  ].map((path) => ({ id: path, path, mime_type: getMimeFromPath(path) }));
+  store = {
+    "a.txt": "A1",
+    "docs/Report.PDF": "JVBERi0=",
+    "c.png": "T0xE",
+    "clips/tour.mp4": "AAAA",
+    "raw.zip": "UEs=",
+    "empty.md": "",
+  };
+  return mount();
+};
+const emptyBlock = "[Mentioned File: empty.md]\n(This file is empty.)";
+it.each([
+  ["a PDF alone", `${PDF} go`, [pdfPart], ""],
+  ["a PDF and an image", `${PDF} ${PNG} go`, [pdfPart, pngPart], ""],
+  [
+    "a PDF and a text file",
+    `${PDF} ${A} go`,
+    [pdfPart],
+    "[Mentioned File: a.txt]\nA1\n\n",
+  ],
+  ["an image alone", `${PNG} go`, [pngPart], ""],
+  ["an empty text file alone", `${EMPTY} go`, [], `${emptyBlock}\n\n`],
+  [
+    "an empty text file and another file",
+    `${EMPTY} ${A} go`,
+    [],
+    `[Mentioned File: a.txt]\nA1\n\n${emptyBlock}\n\n`,
+  ],
+])("sends every mentioned file: %s", async (_, draft, files, context) => {
+  await mountMixed();
+  await input(draft);
+  await clickSend();
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0].messages.at(-1)!.parts).toEqual([
+    ...files,
+    { type: "text", text: context + draft },
+  ]);
+});
+
+it.each([
+  ["alone", `${CLIP} go`, "go", ["go"]],
+  [
+    "next to a text file",
+    `${A} ${CLIP} go`,
+    `${A} go`,
+    [`[Mentioned File: a.txt]\nA1\n\n${A} go`],
+  ],
+  ["next to a PDF", `${PDF} ${CLIP} go`, `${PDF} go`, ["file", `${PDF} go`]],
+])(
+  "sends nothing with an unsupported file %s until its mention is removed",
+  async (_, draft, corrected, expected) => {
+    await mountMixed();
+    await act(async () => current.setAttachments([image]));
+    await input(draft);
+    await clickSend();
+    await settle();
+    expect(posts).toHaveLength(0);
+    expect(current.input).toBe(draft);
+    expect(current.attachments).toEqual([image]);
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /“tour.mp4” can’t be attached, so nothing was sent/,
+    );
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    await act(async () =>
+      current.retrySendMessage!({
+        preventDefault() {},
+      } as React.FormEvent<HTMLFormElement>),
+    );
+    await pressEnter();
+    await settle();
+    expect(posts).toHaveLength(0);
+    expect(current.sendError).toContain("tour.mp4");
+    await input(corrected);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await clickSend();
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(sent()).toEqual(["file", ...expected]);
+    expect(current.attachments).toEqual([]);
+  },
+);
+
+it("names every unsupported file and clears when an attachment changes", async () => {
+  await mountMixed();
+  await input(`${CLIP} ${ZIP} go`);
+  await clickSend();
+  await settle();
+  expect(current.sendError).toContain("“tour.mp4”, “raw.zip”");
+  await act(async () => current.setAttachments([image]));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(current.input).toBe(`${CLIP} ${ZIP} go`);
+  expect(posts).toHaveLength(0);
+});
+
+it("names a document that the API returns as garbled text", async () => {
+  // The API only encodes the extensions it knows, and Word is not one of them.
+  await mountMixed();
+  ext.files = [{ id: "deal.docx", path: "docs/deal.docx" }];
+  store["docs/deal.docx"] = "PK\u0003\u0004\u0014\u0000\uFFFD\u0000";
+  await input("@[D](deal.docx) go");
+  await clickSend();
+  await settle();
+  expect(posts).toHaveLength(0);
+  expect(current.sendError).toContain("“deal.docx”");
+  expect(current.input).toBe("@[D](deal.docx) go");
+});
+
+it.each([
+  ["continued", `${CLIP} go and more`, `${CLIP} go and more`],
+  ["replaced", "new text", `${CLIP} go\n\nnew text`],
+])(
+  "keeps an unsupported draft when its text is %s during the read",
+  async (_, typed, kept) => {
+    await mountMixed();
+    await input(`${CLIP} go`);
+    hold = true;
+    await pressEnter();
+    await input(typed);
+    await releaseAll();
+    await settle();
+    expect(posts).toHaveLength(0);
+    expect(current.input).toBe(kept);
+    expect(current.hasFailedSubmission).toBe(false);
+    expect(current.sendError).toContain("tour.mp4");
+    await input("go");
+    await clickSend();
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(sent()).toEqual(["go"]);
+  },
+);
+
+it("offers Retry for a failed read, then names a file that turns out unsupported", async () => {
+  await mountMixed();
+  store["a.txt"] = 500;
+  await input(`${A} ${CLIP} go`);
+  await clickSend();
+  await settle();
+  store["a.txt"] = "A2";
+  await retryTwice();
+  await settle();
+  expect(posts).toHaveLength(0);
+  expect(current.sendError).toContain("tour.mp4");
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(current.input).toBe(`${A} ${CLIP} go`);
 });
 
 it("reads no files for a message without mentions", async () => {

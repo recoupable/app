@@ -28,7 +28,9 @@ export const useSaveKnowledgeEdit = ({
   );
 
   const handleSave = async () => {
-    const mime = getMimeFromPath(name || url);
+    const pathMime = getMimeFromPath(name || url);
+    // An edit is saved as plain text, which is never a valid PDF.
+    const mime = pathMime === "application/pdf" ? "text/plain" : pathMime;
     if (mime === "application/json") {
       try {
         JSON.parse(editedText);
