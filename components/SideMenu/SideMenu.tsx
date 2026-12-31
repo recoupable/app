@@ -118,7 +118,7 @@ const SideMenu = ({
       </div>
       {address && <RecentChats toggleModal={toggleModal} />}
       <div className="grow flex flex-col gap-1 md:gap-3 justify-end">
-        <UnlockPro />
+        <UnlockPro isMenuOpen={isVisible} />
         <UserInfo />
       </div>
     </SideModal>

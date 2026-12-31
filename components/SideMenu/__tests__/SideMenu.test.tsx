@@ -25,7 +25,11 @@ vi.mock("@/components/SideModal", () => ({
   ),
 }));
 vi.mock("@/components/Sidebar/RecentChats", () => ({ default: () => null }));
-vi.mock("@/components/Sidebar/UnlockPro", () => ({ default: () => null }));
+vi.mock("@/components/Sidebar/UnlockPro", () => ({
+  default: ({ isMenuOpen }: { isMenuOpen: boolean }) => (
+    <div data-testid="unlock-pro">{String(isMenuOpen)}</div>
+  ),
+}));
 vi.mock("@/components/Sidebar/UserInfo", () => ({ default: () => null }));
 vi.mock("@/components/Logo", () => ({ default: () => null }));
 vi.mock("@/components/Agents/useAgentData", () => ({
@@ -41,4 +45,18 @@ describe("SideMenu", () => {
     );
     expect(screen.queryByRole("button", { name: "View billing" })).toBeNull();
   });
+
+  it.each([true, false])(
+    "tells the upgrade card isMenuOpen=%s",
+    (isVisible) => {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <SideMenu isVisible={isVisible} toggleModal={vi.fn()} />
+        </QueryClientProvider>,
+      );
+      expect(screen.getByTestId("unlock-pro").textContent).toBe(
+        String(isVisible),
+      );
+    },
+  );
 });
