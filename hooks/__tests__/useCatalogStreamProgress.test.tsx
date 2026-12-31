@@ -14,8 +14,12 @@ let fail: (path: string) => Response | null;
 let onStatus: () => void;
 let attempts: (index: number) => unknown;
 let total: number;
+/** Songs the run lists besides the first `collected` ones. */
+let extra: string[];
 const attempt = (index: number) =>
-  index < collected ? { state: "complete", hash: `h${index}` } : null;
+  index < collected || extra.includes(isrc(index))
+    ? { state: "complete", hash: `h${index}` }
+    : null;
 const respond = (url: URL) => {
   if (url.pathname.endsWith("/stream-tracking")) {
     calls.push("status");
@@ -27,9 +31,13 @@ const respond = (url: URL) => {
         id: run,
         status,
         finished_at: null,
-        coverage: Object.fromEntries(
-          Array.from({ length: collected }, (_, i) => [isrc(i), attempts(i)]),
-        ),
+        coverage: Object.fromEntries([
+          ...Array.from({ length: collected }, (_, i) => [
+            isrc(i),
+            attempts(i),
+          ]),
+          ...extra.map((song) => [song, { state: "complete" }]),
+        ]),
       },
     };
   }
@@ -85,6 +93,7 @@ beforeEach(() => {
   onStatus = () => {};
   attempts = attempt;
   total = SONGS;
+  extra = [];
   vi.stubGlobal("fetch", async (url: string) => {
     const failure = fail(url);
     return failure ?? Response.json(respond(new URL(url, "http://api")));
@@ -256,6 +265,138 @@ it("reads everything when the catalog changes size", async () => {
   await advance(10000);
   expect(calls).toEqual(["status", "page1", "page1", "page2", "page3"]);
   expect(result.current.history?.recordings).toHaveLength(59);
+});
+const pagesRead = () => calls.filter((call) => call !== "status");
+it("shows a song added to the catalog before the run listed it, then stalled", async () => {
+  const { result, shown } = start();
+  await advance(0);
+  total = 61;
+  extra = [isrc(60)];
+  calls = [];
+  await advance(10000);
+  expect(result.current.history?.recordings).toHaveLength(61);
+  expect(shown(60)).toBe(true);
+  expect(calls).toEqual(["status", ...PAGES]);
+  await advance(200000);
+  expect(pagesRead()).toEqual(PAGES);
+});
+/** The next status answers after the pages read beside it, with a new song. */
+const growDuringNextRead = (settled = false) => {
+  const respondNow = globalThis.fetch;
+  let grown = false;
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/stream-tracking") && !grown) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      grown = true;
+      extra = [isrc(total)];
+      total++;
+      if (settled) status = "complete";
+    }
+    return respondNow(url);
+  });
+};
+it.each([
+  ["running", 60],
+  ["complete", 60],
+  ["running", 24],
+  ["complete", 24],
+])(
+  "reads everything once more when a %s run lists a song the first load of %i lacks",
+  async (state, songs) => {
+    total = songs;
+    growDuringNextRead(state === "complete");
+    const { result, shown } = start();
+    await advance(1);
+    await advance(10000);
+    expect(result.current.history?.recordings).toHaveLength(songs + 1);
+    expect(shown(songs)).toBe(true);
+    // Songs that did arrive keep a one-page catalog reading once beside status.
+    const beside = state === "running" && songs === 24 ? 1 : 0;
+    await advance(200000);
+    expect(calls.filter((call) => call === "page1")).toHaveLength(2 + beside);
+  },
+);
+it("finds a song added while one page is read beside the status", async () => {
+  total = 24;
+  const { shown } = start();
+  await advance(0);
+  collected = 1;
+  await advance(10000);
+  growDuringNextRead();
+  await advance(10001);
+  await advance(10000);
+  expect(shown(24)).toBe(true);
+});
+it.each([
+  [60, "at the first load"],
+  [25, "at the first load"],
+  [60, "mid-run"],
+  [25, "mid-run"],
+])(
+  "reads everything once for a listed song a catalog of %i never has, %s",
+  async (songs, when) => {
+    total = songs;
+    if (when !== "mid-run") extra = ["GONE"];
+    start();
+    await advance(0);
+    extra = ["GONE"];
+    calls = [];
+    await advance(10000);
+    const full = PAGES.slice(0, Math.ceil(songs / 25));
+    expect(calls).toEqual(["status", ...full]);
+    await advance(200000);
+    expect(pagesRead()).toEqual(full);
+  },
+);
+it("stops after one more read when a finished run lists a removed song", async () => {
+  extra = ["GONE"];
+  status = "complete";
+  start();
+  await advance(600000);
+  expect(pagesRead()).toEqual([...PAGES, ...PAGES]);
+  expect(vi.getTimerCount()).toBe(0);
+});
+it("reads a one-page catalog after the status at the last check", async () => {
+  total = 25;
+  const began = Date.now();
+  const elapsed = () => Date.now() - began;
+  const respondNow = globalThis.fetch;
+  let last: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/stream-tracking")) {
+      // Late checks wait a tenth of the time spent, and an hour is the limit.
+      if (elapsed() >= 3600000) {
+        last = calls = [];
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        collected = 2;
+        status = "complete";
+      } else if (elapsed() * 1.1 >= 3600000) collected = 1;
+    }
+    return respondNow(url);
+  });
+  const { shown } = start();
+  await advance(3270000);
+  expect(shown(0)).toBe(false);
+  await advance(800000);
+  expect(last).toEqual(["status", "page1"]);
+  expect(shown(0) && shown(1)).toBe(true);
+  expect(vi.getTimerCount()).toBe(0);
+});
+it("reads a one-page catalog after the status at the last of 30 checks without ids", async () => {
+  total = 25;
+  run = undefined;
+  let checks = 0;
+  onStatus = () => {
+    checks++;
+    if (checks === 30) collected = 1;
+  };
+  const { shown } = start();
+  await advance(86400000);
+  expect(checks).toBe(30);
+  expect(calls.slice(-2)).toEqual(["status", "page1"]);
+  expect(calls.filter((call) => call === "page1")).toHaveLength(30);
+  expect(shown(0)).toBe(true);
+  expect(vi.getTimerCount()).toBe(0);
 });
 it("moves to the new period when the UTC day changes mid-run", async () => {
   vi.setSystemTime("2026-12-29T23:59:55Z");

@@ -91,14 +91,19 @@ export function useCatalogStreamRead(
       };
       try {
         // One page of songs still arriving costs no more to read alongside.
+        // The last check reads after the status, as nothing would catch a miss.
         const together =
           !history ||
-          (songsArriving && history.recordings.length <= STREAM_PAGE_SIZE);
+          (delay !== null &&
+            songsArriving &&
+            history.recordings.length <= STREAM_PAGE_SIZE);
         const [readNow, tracking] = await Promise.all([
           !history || together ? readHistory() : history,
           readTracking(),
         ]);
         let nextHistory = readNow;
+        const findRow = (isrc: string) =>
+          nextHistory.recordings.find((row) => row.isrc === isrc);
         if (!history) firstLoadMs = Date.now() - startedAt;
         const run = tracking.latest_run;
         const running = ["queued", "running"].includes(run?.status ?? "");
@@ -108,11 +113,15 @@ export function useCatalogStreamRead(
         let missedSongs = false;
         const arrived = songs?.filter((isrc) => !loadedSongs?.has(isrc)) ?? [];
         if (!history || together) {
-          // Both were read at once, so history can miss the newest songs.
-          if (nextSongs?.size)
-            for (const { isrc, latest_attempt } of nextHistory.recordings)
-              if (latest_attempt === null && nextSongs.delete(isrc))
-                missedSongs = true;
+          // Both were read at once, so history can miss the newest songs. One
+          // already read after a status is settled, even if it has no row.
+          for (const isrc of songs ?? []) {
+            if (run?.id === loadedRun && loadedSongs?.has(isrc)) continue;
+            const row = findRow(isrc);
+            if (row && row.latest_attempt !== null) continue;
+            nextSongs?.delete(isrc);
+            missedSongs = true;
+          }
           // One run can also replace another between the two reads.
           const historyRun = nextHistory.latest_run;
           if (
@@ -146,7 +155,8 @@ export function useCatalogStreamRead(
         historySince = period.since;
         loadedSongs = nextSongs;
         loadedRun = nextRun;
-        songsArriving = running && arrived.length > 0;
+        // A song with no row yet needs a read after the status, not beside it.
+        songsArriving = running && arrived.some(findRow);
         failures = 0;
         setRead({ key, history, tracking, error: "", loading: false });
         collecting = running || missedSongs;

@@ -38,6 +38,15 @@ it("replaces only the pages that hold the requested songs", async () => {
   expect(next?.recordings[0]).toBe(history.recordings[0]);
   expect(next?.periods).toEqual(history.periods);
 });
+it("asks for a full reload, reading no pages, when a song is not loaded", async () => {
+  const history = await load();
+  const fetcher = serve((page) => page);
+  const songs = [history.recordings[0].isrc, "NEW"];
+  expect(
+    await refreshStreamRecordings(history, songs, viewer, signal()),
+  ).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+});
 it.each([
   [
     "the catalog size changed",

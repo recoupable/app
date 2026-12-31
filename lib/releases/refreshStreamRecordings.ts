@@ -3,7 +3,8 @@ import type { StreamHistory } from "./streamTypes";
 
 /**
  * Read again only the pages that hold these songs, for the period already loaded.
- * Returns null when the catalog no longer lines up and needs a full read.
+ * Returns null when a song is not loaded yet or the catalog no longer lines up,
+ * so a full read is needed.
  */
 export async function refreshStreamRecordings(
   history: StreamHistory,
@@ -11,6 +12,8 @@ export async function refreshStreamRecordings(
   getAccessToken: () => Promise<string | null>,
   signal: AbortSignal,
 ): Promise<StreamHistory | null> {
+  const loaded = new Set(history.recordings.map(({ isrc }) => isrc));
+  if (isrcs.some((isrc) => !loaded.has(isrc))) return null;
   const wanted = new Set(isrcs);
   const pages = [
     ...new Set(
