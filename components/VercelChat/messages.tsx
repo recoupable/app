@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useCallback, useLayoutEffect, useRef } from "react";
+import type { UIMessage } from "ai";
 import { SpinnerIcon } from "./icons";
 import { Response } from "@/components/ai-elements/response";
 import {
@@ -13,7 +14,6 @@ import MessageFrame from "./MessageFrame";
 import { EnhancedReasoning } from "@/components/reasoning/EnhancedReasoning";
 import { cleanFileMentions } from "@/lib/chat/cleanFileMentions";
 import { useVercelChatContext } from "@/providers/VercelChatProvider";
-import { getSnapshotRenderKey } from "@/lib/intelligent-ui/chat/getSnapshotRenderKey";
 import { useCyclingText } from "@/hooks/useCyclingText";
 import {
   WORKSPACE_SETUP_MESSAGES,
@@ -52,6 +52,14 @@ const MessagesComponent = ({ children }: MessagesProps) => {
   // the reasoning shell in its final position, so the wait for a provisioning
   // sandbox and the "Thinking..." that follows read as one state (app#2052).
   const last = messages[messages.length - 1];
+  // The SDK writes only to the last message, and the snapshot ledger can change
+  // what a message draws without touching the message. Those always render.
+  const canChangeInPlace = (message: UIMessage) =>
+    message.id === last.id ||
+    (!!intelligentUI &&
+      !!message.parts?.some(
+        (part) => part.type === "data-intelligent-ui-snapshot",
+      ));
   const awaitingFirstAssistantChunk =
     last?.role !== "assistant" ||
     !last.parts?.some((p) => p.type === "reasoning" || p.type === "text");
@@ -74,7 +82,7 @@ const MessagesComponent = ({ children }: MessagesProps) => {
             reload={retry}
             isOwnStream={status === "streaming" && message.id === last.id}
             intelligentUI={intelligentUI}
-            snapshotKey={getSnapshotRenderKey(message, intelligentUI)}
+            renderToken={canChangeInPlace(message) ? {} : undefined}
           />
         ))}
 

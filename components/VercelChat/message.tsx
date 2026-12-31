@@ -18,8 +18,8 @@ const Message = ({
   /** Set by the conversation; see `MessageParts`. */
   isOwnStream?: boolean;
   intelligentUI?: ChatSnapshotBinding;
-  /** Unused in render: a new value tells `memo` the snapshot ledger moved. */
-  snapshotKey?: string;
+  /** Unused in render: a new object makes `memo` render this message again. */
+  renderToken?: object;
 }) => {
   const [mode, setMode] = useState<"view" | "edit">("view");
 
@@ -43,7 +43,7 @@ const Message = ({
   );
 };
 
-// Every stream update and keystroke re-renders the conversation. The AI SDK
-// replaces the object of a message it changes, so identical props mean
-// identical output and settled messages can be skipped.
+// Every stream update and keystroke re-renders the conversation. Earlier
+// messages are replaced, never edited, so identical props mean identical output.
+// The conversation passes a new `renderToken` wherever that may not hold.
 export default memo(Message);

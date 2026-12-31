@@ -131,7 +131,16 @@ it("renders only the changing message while an answer streams and the user types
 
   expect(screen.getByText("S".repeat(11))).toBeTruthy();
   expect(settled.map(renderCount)).toEqual(settled.map(() => 0));
-  expect(renders.parts).toHaveLength(10);
+  // The last message always renders: once per chunk and once per keystroke.
+  expect(renders.parts).toHaveLength(20);
+});
+
+it("shows a change the SDK makes to the last message without replacing it", () => {
+  const live = assistant("live", "First");
+  const chat = mount({ messages: [...history(1), live], status: "streaming" });
+  live.parts.push({ type: "text", text: "Added in place" });
+  chat.update();
+  expect(screen.getByText("Added in place")).toBeTruthy();
 });
 
 it("hides Retry on every answer while streaming and restores it when the stream ends", () => {
@@ -155,7 +164,7 @@ it("retries with the current handler even when the message did not render again"
   renders.parts = [];
   chat.update({ reload: current });
   fireEvent.click(screen.getAllByRole("button", { name: "Retry" })[0]);
-  expect(renders.parts).toHaveLength(0);
+  expect(renderCount(messages[1])).toBe(0);
   expect(stale).not.toHaveBeenCalled();
   expect(current).toHaveBeenCalledExactlyOnceWith();
 });
@@ -213,6 +222,7 @@ it("follows the snapshot ledger, which changes without replacing the message", a
         role: "assistant",
         parts: [chatSnapshotPart(1, "Saved text")],
       },
+      user("next", "Next question"),
     ],
     scopeKey,
   );
@@ -226,9 +236,6 @@ it("follows the snapshot ledger, which changes without replacing the message", a
   consumer.beginStream({ messageId: "saved" })(chatSnapshotPart(2, "Newer"));
   chat.update({ input: "a" });
   await screen.findByText("Live surface revision 2");
-  renders.parts = [];
-  chat.update({ input: "ab" });
-  expect(renders.parts).toHaveLength(0);
 
   // Sixteen newer answers evict this one from the bounded visual ledger.
   act(() => {
