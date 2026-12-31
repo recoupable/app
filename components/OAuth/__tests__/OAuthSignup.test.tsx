@@ -52,7 +52,7 @@ it("creates an account at the issuer and resumes the same request without approv
   );
   expect(request.mock.calls[0][1].headers).toBeUndefined();
   request.mockClear();
-  fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
   expect(request).not.toHaveBeenCalled();
   auth.authenticated = true;
   view.rerender(<OAuthConsent {...props} />);
@@ -83,7 +83,7 @@ it("keeps the generic sign-in prompt when the destination is unknown", async () 
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="other" />,
   );
   await screen.findByText("Connect Recoup to this app");
-  expect(screen.getByRole("button", { name: "Sign in" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Connect" })).toBeDefined();
 });
 
 it.each([

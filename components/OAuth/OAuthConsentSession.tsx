@@ -20,16 +20,16 @@ export default function OAuthConsentSession({
   issuer,
   interaction,
   auth,
-  creatingAccount,
+  initializingAccount,
   startLogin,
-  clearSignup,
+  clearLogin,
 }: {
   issuer: string;
   interaction: string;
   auth: ReturnType<typeof usePrivy>;
-  creatingAccount: boolean;
-  startLogin: (createAccount: boolean) => void;
-  clearSignup: () => void;
+  initializingAccount: boolean;
+  startLogin: () => void;
+  clearLogin: () => void;
 }) {
   const { ready, user, logout, getAccessToken } = auth;
   const authenticated = ready && auth.authenticated;
@@ -93,9 +93,8 @@ export default function OAuthConsentSession({
         const token = await getAccessToken();
         if (!token) throw new Error("Sign in again to connect your account.");
         if (abort.signal.aborted) return;
-        if (creatingAccount) {
-          if (!email)
-            throw new Error("Verify your email to create a Recoup account.");
+        if (initializingAccount) {
+          if (!email) throw new Error("Verify your email to continue.");
           try {
             const account = await ensureAccount({
               email,
@@ -104,11 +103,9 @@ export default function OAuthConsentSession({
             });
             if (!account?.account_id) throw new Error();
           } catch {
-            throw new Error(
-              "We couldn’t finish creating your account. Please try again.",
-            );
+            throw new Error("We couldn’t load your account. Please try again.");
           }
-          if (!abort.signal.aborted) clearSignup();
+          if (!abort.signal.aborted) clearLogin();
           return;
         }
         const result = await client.load(token, abort.signal);
@@ -126,8 +123,8 @@ export default function OAuthConsentSession({
     return () => abort.abort();
   }, [
     ready,
-    creatingAccount,
-    clearSignup,
+    initializingAccount,
+    clearLogin,
     email,
     retry,
     authenticated,
@@ -263,7 +260,7 @@ export default function OAuthConsentSession({
                 setLoaded(undefined);
                 setError("");
                 await logout();
-                clearSignup();
+                clearLogin();
               }}
               className="min-h-11 shrink-0 rounded-md px-1 text-brand-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
@@ -274,41 +271,21 @@ export default function OAuthConsentSession({
       </header>
       <div className={authenticated ? "mt-2 space-y-4" : "mt-6"}>
         {!authenticated ? (
-          <div className="relative text-center">
-            {!ready && (
-              <div
-                role="status"
-                className={`absolute inset-0 flex flex-col items-center ${styles.loading}`}
-              >
-                <span className="sr-only">Loading sign-in…</span>
-                <span className="mt-auto h-10 w-40 max-w-full rounded-xl bg-brand-link/10" />
-                <span className="mt-5 mb-1 h-3 w-24 rounded-full bg-muted" />
-              </div>
-            )}
-            {/* Reserve the final layout while the sign-in provider initializes. */}
-            <div
-              className={`space-y-4 ${ready ? styles.actions : "invisible"}`}
-              aria-hidden={!ready}
+          ready ? (
+            <Button
+              onClick={startLogin}
+              className={`${styles.actions} mx-auto flex h-10 w-40 max-w-full rounded-xl bg-[#0869cc] text-white shadow-[inset_0_1px_0_#ffffff30,0_2px_5px_#04559e24] hover:bg-[#075bb0] focus-visible:ring-2 focus-visible:ring-offset-2`}
             >
-              <Button
-                disabled={!ready}
-                onClick={() => startLogin(false)}
-                className="mx-auto flex h-10 w-40 max-w-full rounded-xl bg-[#0869cc] text-white shadow-[inset_0_1px_0_#ffffff30,0_2px_5px_#04559e24] hover:bg-[#075bb0] focus-visible:ring-2 focus-visible:ring-offset-2"
-              >
-                Sign in
-              </Button>
-              <p className="text-center text-[13px] text-muted-foreground">
-                <button
-                  type="button"
-                  className="cursor-pointer rounded-sm font-medium text-brand-link hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-                  disabled={!ready}
-                  onClick={() => startLogin(true)}
-                >
-                  Create account
-                </button>
-              </p>
+              Connect
+            </Button>
+          ) : (
+            <div
+              role="status"
+              className={`${styles.loading} mx-auto h-10 w-40 max-w-full rounded-xl bg-brand-link/10`}
+            >
+              <span className="sr-only">Loading sign-in…</span>
             </div>
-          </div>
+          )
         ) : (
           <>
             {metadata ? (
@@ -403,15 +380,15 @@ export default function OAuthConsentSession({
                   role="status"
                   className="text-center text-sm text-muted-foreground"
                 >
-                  {creatingAccount
-                    ? "Setting up your account and loading permissions…"
+                  {initializingAccount
+                    ? "Loading your account…"
                     : "Loading requested permissions…"}
                 </p>
               )
             )}
           </>
         )}
-        {error && creatingAccount && authenticated && (
+        {error && initializingAccount && authenticated && (
           <Button
             variant="outline"
             onClick={() => setRetry((count) => count + 1)}

@@ -75,7 +75,7 @@ it("does not load or approve permissions before sign-in", async () => {
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
   );
   await screen.findByRole("heading", { name: "Connect Recoup to this app" });
-  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
   expect(auth.login).toHaveBeenCalledOnce();
   expect(load).not.toHaveBeenCalled();
   expect(decide).not.toHaveBeenCalled();
@@ -249,7 +249,7 @@ it("does not redirect for a decision belonging to the previous interaction", asy
   }
 });
 
-it("waits for explicit signup to finish before showing the original permissions", async () => {
+it("waits for Connect to initialize the account before showing the original permissions", async () => {
   auth.authenticated = false;
   const request = (
     <OAuthConsent
@@ -258,7 +258,7 @@ it("waits for explicit signup to finish before showing the original permissions"
     />
   );
   const view = render(request);
-  fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
   expect(auth.login).toHaveBeenCalledOnce();
   expect(ensureAccount).not.toHaveBeenCalled();
   vi.mocked(ensureAccount)
@@ -286,15 +286,31 @@ it("waits for explicit signup to finish before showing the original permissions"
   expect(decide).not.toHaveBeenCalled();
 });
 
-it("keeps regular sign-in separate after dismissing signup", async () => {
+it("retrieves an existing account after Connect and still waits for approval", async () => {
   auth.authenticated = false;
+  vi.mocked(ensureAccount).mockResolvedValueOnce({
+    account_id: "existing",
+  } as Awaited<ReturnType<typeof ensureAccount>>);
   const view = render(
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByRole("heading", { name: "Connect Recoup to this app" });
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+  expect(auth.login).toHaveBeenCalledOnce();
+  expect(ensureAccount).not.toHaveBeenCalled();
   auth.authenticated = true;
   view.rerender(
+    <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
+  );
+  await screen.findByRole("button", { name: "Allow access" });
+  expect(ensureAccount).toHaveBeenCalledOnce();
+  expect(load).toHaveBeenCalledOnce();
+  expect(decide).not.toHaveBeenCalled();
+});
+
+it("does not initialize an account on an already authenticated visit", async () => {
+  render(
     <OAuthConsent issuer="https://api.example/api/oauth" interaction="id" />,
   );
   await screen.findByRole("button", { name: "Allow access" });
@@ -320,5 +336,5 @@ it("keeps the header mounted and actions unavailable while sign-in initializes",
   view.rerender(<OAuthConsent {...props} />);
   expect(screen.getByRole("heading")).toBe(heading);
   expect(screen.queryByRole("status")).toBeNull();
-  expect(screen.getByRole("button", { name: "Sign in" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Connect" })).toBeDefined();
 });
