@@ -1,3 +1,4 @@
+import { memo, useReducer } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { Conversation } from "@/types/Chat";
 import ChatItem from "./ChatItem";
@@ -7,15 +8,12 @@ import { getChatRoomId } from "@/lib/chat/getChatRoomId";
 interface RecentChatListProps {
   conversations: Conversation[];
   isMobile: boolean;
-  hoveredChatId: string | null;
   openMenuId: string | null;
   activeChatId: string | null;
   selectedChatIds: Set<string>;
   isSelectionMode: boolean;
-  isShiftPressed: boolean;
   menuRef: MutableRefObject<HTMLDivElement | null>;
-  buttonRefs: MutableRefObject<Record<string, HTMLButtonElement | null>>;
-  setHoveredChatId: (chatId: string | null) => void;
+  setButtonRef: (roomId: string, element: HTMLButtonElement | null) => void;
   handleChatClick: (chatRoom: Conversation) => void;
   handleChatSelection: (chatId: string, isShiftKey: boolean) => void;
   toggleMenu: (roomId: string) => void;
@@ -25,22 +23,23 @@ interface RecentChatListProps {
 const RecentChatList = ({
   conversations,
   isMobile,
-  hoveredChatId,
   openMenuId,
   activeChatId,
   selectedChatIds,
   isSelectionMode,
-  isShiftPressed,
   menuRef,
-  buttonRefs,
-  setHoveredChatId,
+  setButtonRef,
   handleChatClick,
   handleChatSelection,
   toggleMenu,
   openModal,
 }: RecentChatListProps) => {
+  // After a removed row fades out, AnimatePresence can keep an old copy of the
+  // list and show it on the next click. Rendering again replaces that copy.
+  const [, renderAgain] = useReducer((count: number) => count + 1, 0);
+
   return (
-    <AnimatePresence initial={false}>
+    <AnimatePresence initial={false} onExitComplete={renderAgain}>
       {conversations.map((chatRoom) => {
         const roomId = getChatRoomId(chatRoom);
 
@@ -61,25 +60,16 @@ const RecentChatList = ({
             <ChatItem
               chatRoom={chatRoom}
               isMobile={isMobile}
-              isHovered={hoveredChatId === roomId}
               isMenuOpen={openMenuId === roomId}
               isActive={roomId === activeChatId}
               isSelected={selectedChatIds.has(roomId)}
               isSelectionMode={isSelectionMode}
-              isShiftPressed={isShiftPressed}
               menuRef={openMenuId === roomId ? menuRef : null}
-              setButtonRef={(element: HTMLButtonElement | null) => {
-                buttonRefs.current[roomId] = element;
-              }}
-              onMouseEnter={() => setHoveredChatId(roomId)}
-              onMouseLeave={() => setHoveredChatId(null)}
-              onChatClick={() => handleChatClick(chatRoom)}
-              onSelect={(isShiftKey) => handleChatSelection(roomId, isShiftKey)}
-              onMenuToggle={() => {
-                toggleMenu(roomId);
-              }}
-              onRenameClick={() => openModal("rename", chatRoom)}
-              onDeleteClick={() => openModal("delete", chatRoom)}
+              setButtonRef={setButtonRef}
+              onChatClick={handleChatClick}
+              onSelect={handleChatSelection}
+              onMenuToggle={toggleMenu}
+              onOpenModal={openModal}
             />
           </motion.div>
         );
@@ -88,4 +78,4 @@ const RecentChatList = ({
   );
 };
 
-export default RecentChatList;
+export default memo(RecentChatList);

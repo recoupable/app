@@ -13,8 +13,6 @@ const RecentChats = ({ toggleModal }: { toggleModal: () => void }) => {
     conversations,
     isLoading,
     isFetching,
-    hoveredChatId,
-    setHoveredChatId,
     openMenuId,
     toggleMenu,
     isMobile,
@@ -22,7 +20,7 @@ const RecentChats = ({ toggleModal }: { toggleModal: () => void }) => {
     selectedChatIds,
     isSelectionMode,
     menuRef,
-    buttonRefs,
+    setButtonRef,
     isRenameModalOpen,
     isDeleteModalOpen,
     modalState,
@@ -33,7 +31,6 @@ const RecentChats = ({ toggleModal }: { toggleModal: () => void }) => {
     closeModal,
     clearSelection,
     handleApiAction,
-    isShiftPressed,
   } = useRecentChats({ toggleModal });
 
   // Show the skeleton until both the artist context (`isLoading`, gated on
@@ -65,15 +62,12 @@ const RecentChats = ({ toggleModal }: { toggleModal: () => void }) => {
               <RecentChatList
                 conversations={conversations}
                 isMobile={isMobile}
-                hoveredChatId={hoveredChatId}
                 openMenuId={openMenuId}
                 activeChatId={activeChatId}
                 selectedChatIds={selectedChatIds}
                 isSelectionMode={isSelectionMode}
-                isShiftPressed={isShiftPressed}
                 menuRef={menuRef}
-                buttonRefs={buttonRefs}
-                setHoveredChatId={setHoveredChatId}
+                setButtonRef={setButtonRef}
                 handleChatClick={handleChatClick}
                 handleChatSelection={handleChatSelection}
                 toggleMenu={toggleMenu}
