@@ -46,7 +46,9 @@ export function createCodePlugin(
           callback?.(result);
         })
         .catch((error) => {
-          console.error("Failed to highlight code:", error);
+          // The block stays plain text, and its next request tries again.
+          if (process.env.NODE_ENV === "development")
+            console.error("Failed to highlight code:", error);
         });
       return null;
     },

@@ -8,6 +8,7 @@ import {
   type HighlightResult,
 } from "@streamdown/code";
 import { createCodePlugin } from "../createCodePlugin";
+import { highlightCode } from "../highlightCode";
 
 const THEMES: HighlightOptions["themes"] = ["github-light", "github-dark"];
 
@@ -42,6 +43,7 @@ const ALTERNATE: HighlightOptions["themes"] = ["vitesse-light", "vitesse-dark"];
 describe("createCodePlugin", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it.each(SAMPLES)(
@@ -165,17 +167,33 @@ describe("createCodePlugin", () => {
     expect(plugin.getThemes()).toEqual(stock.getThemes());
   });
 
-  it("reports a failed highlight without calling back", async () => {
-    const error = vi.spyOn(console, "error").mockReturnValue();
-    const callback = vi.fn();
-    const themes = ["no-such-theme", "github-dark"] as never;
-    createCodePlugin().highlight(
-      { code: "a", language: "typescript", themes },
-      callback,
-    );
-    await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
-    expect(callback).not.toHaveBeenCalled();
-  });
+  it.each([
+    ["development", 1],
+    ["production", 0],
+  ])(
+    "leaves a block plain when highlighting fails in %s",
+    async (environment, reports) => {
+      vi.stubEnv("NODE_ENV", environment);
+      const error = vi.spyOn(console, "error").mockReturnValue();
+      const callback = vi.fn();
+      const options = {
+        code: "a",
+        language: "typescript",
+        themes: ["no-such-theme", "github-dark"],
+      } as unknown as HighlightOptions;
+      const plugin = createCodePlugin();
+
+      // Twice, since a failure must not be cached: the block may ask again.
+      for (const attempt of [1, 2]) {
+        expect(plugin.highlight(options, callback)).toBeNull();
+        // Same pending load as the plugin's, so this settles with it.
+        await expect(highlightCode(options)).rejects.toThrow("no-such-theme");
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(error).toHaveBeenCalledTimes(reports * attempt);
+      }
+      expect(callback).not.toHaveBeenCalled();
+    },
+  );
 
   // The output checks above compare against the shiki that @streamdown/code
   // uses. If an upgrade moves one of the two, bump the pinned shiki to match.
