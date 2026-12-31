@@ -31,7 +31,6 @@ const external = vi.hoisted(() => ({
   refetchCredits: vi.fn<(scope?: string) => Promise<void>>(async () => {}),
   persistModel: vi.fn(async () => {}),
   deleteTrailing: vi.fn(async () => {}),
-  updateChatState: vi.fn(),
   addOptimisticConversation: vi.fn(),
   toastError: vi.fn(),
   files: [],
@@ -51,7 +50,6 @@ vi.mock("@/providers/UserProvder", () => ({
 vi.mock("@/providers/ArtistProvider", () => ({
   useArtistProvider: () => ({
     selectedArtist: { account_id: "artist" },
-    updateChatState: external.updateChatState,
   }),
 }));
 vi.mock("@/providers/OrganizationProvider", () => ({

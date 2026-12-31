@@ -56,7 +56,6 @@ const external = vi.hoisted(() => ({
   persistModel: vi.fn(async () => {}),
   deleteTrailing: vi.fn(async () => {}),
   editMessage: null as UIMessage | null,
-  updateChatState: vi.fn(),
   files: [],
 }));
 // Keep the route -> Chat -> provider -> owning hook -> workflow transport,
@@ -75,7 +74,6 @@ vi.mock("@/providers/UserProvder", () => ({
 vi.mock("@/providers/ArtistProvider", () => ({
   useArtistProvider: () => ({
     selectedArtist: external.artist ? { account_id: external.artist } : null,
-    updateChatState: external.updateChatState,
   }),
 }));
 vi.mock("@/providers/OrganizationProvider", () => ({

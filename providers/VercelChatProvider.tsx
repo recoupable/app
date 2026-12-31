@@ -3,7 +3,6 @@ import React, {
   createContext,
   useContext,
   ReactNode,
-  useEffect,
   useCallback,
 } from "react";
 import { useVercelChat } from "@/hooks/useVercelChat";
@@ -11,7 +10,6 @@ import { UseChatHelpers } from "@ai-sdk/react";
 import useAttachments from "@/hooks/useAttachments";
 import { useTextAttachments } from "@/hooks/useTextAttachments";
 import { ChatStatus, FileUIPart, UIMessage } from "ai";
-import { useArtistProvider } from "./ArtistProvider";
 import { GatewayLanguageModelEntry } from "@ai-sdk/gateway";
 import { TextAttachment } from "@/types/textAttachment";
 import type { WorkspaceStatus } from "@/components/VercelChat/WorkspaceStatusIndicator";
@@ -136,8 +134,6 @@ export function VercelChatProvider({
     clearTextAttachments,
   } = useTextAttachments();
 
-  const { updateChatState } = useArtistProvider();
-
   // Compose clear function for both attachment types
   const clearAttachments = useCallback(() => {
     clearFileAttachments();
@@ -248,11 +244,6 @@ export function VercelChatProvider({
     intelligentUI,
     captureSendIntent,
   };
-
-  // Send chat status and messages to ArtistProvider
-  useEffect(() => {
-    updateChatState(status, messages);
-  }, [status, messages, updateChatState]);
 
   // Provide the context value to children
   return (
