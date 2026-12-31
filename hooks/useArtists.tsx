@@ -4,7 +4,6 @@ import { useCallback, useMemo, useState } from "react";
 import useArtistSetting from "./useArtistSetting";
 import useArtistMode from "./useArtistMode";
 import saveArtist from "@/lib/saveArtist";
-import useCreateArtists from "./useCreateArtists";
 import { useArtistSelection } from "./artists/useArtistSelection";
 import { useArtistsRoster } from "./artists/useArtistsRoster";
 import { usePrivy } from "@privy-io/react-auth";
@@ -21,8 +20,6 @@ const useArtists = () => {
   const [menuVisibleArtistId, setMenuVisibleArtistId] = useState<string | null>(
     null,
   );
-  const { isCreatingArtist, setIsCreatingArtist, updateChatState } =
-    useCreateArtists();
   const loading = artistSetting.imageUploading || updating;
   const artistMode = useArtistMode(
     artistSetting.clearParams,
@@ -137,9 +134,6 @@ const useArtists = () => {
     menuVisibleArtistId,
     isLoading,
     isError,
-    isCreatingArtist,
-    setIsCreatingArtist,
-    updateChatState,
   };
 };
 
