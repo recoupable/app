@@ -203,12 +203,15 @@ export default function OAuthConsentSession({
         {!authenticated ? (
           <div className="relative text-center">
             {!ready && (
-              <p
+              <div
                 role="status"
-                className={`absolute inset-x-0 top-0 text-sm leading-5 text-muted-foreground ${styles.loading}`}
+                className={`absolute inset-0 flex flex-col items-center ${styles.loading}`}
               >
-                Loading sign-in…
-              </p>
+                <span className="sr-only">Loading sign-in…</span>
+                <span className="my-1 h-3 w-4/5 rounded-full bg-muted" />
+                <span className="mt-auto h-9 w-36 max-w-full rounded-full bg-brand-link/10" />
+                <span className="mt-5 mb-1 h-3 w-24 rounded-full bg-muted" />
+              </div>
             )}
             {/* Reserve the final layout while the sign-in provider initializes. */}
             <div

@@ -17,7 +17,7 @@
   }
 
   .loading {
-    animation: enter 200ms ease-out 300ms backwards;
+    animation: breathe 1.4s ease-in-out infinite alternate;
   }
 }
 
@@ -25,5 +25,14 @@
   from {
     opacity: 0;
     transform: translateY(6px);
+  }
+}
+
+@keyframes breathe {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
   }
 }

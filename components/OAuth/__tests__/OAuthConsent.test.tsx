@@ -308,6 +308,9 @@ it("keeps the wordmark mounted and actions unavailable while sign-in initializes
   const view = render(<OAuthConsent {...props} />);
   const logo = screen.getByText("Recoup");
   expect(screen.getByRole("status").textContent).toBe("Loading sign-in…");
+  expect(
+    screen.getByText("Loading sign-in…").classList.contains("sr-only"),
+  ).toBe(true);
   expect(screen.queryByRole("button")).toBeNull();
   expect(load).not.toHaveBeenCalled();
   auth.ready = true;
