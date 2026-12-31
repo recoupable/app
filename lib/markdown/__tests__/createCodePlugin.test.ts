@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync, realpathSync } from "node:fs";
+import path from "node:path";
 import {
-  createCodePlugin,
+  createCodePlugin as createStockPlugin,
   type CodeHighlighterPlugin,
   type HighlightOptions,
   type HighlightResult,
 } from "@streamdown/code";
-import { createBoundedCodePlugin } from "../createBoundedCodePlugin";
+import { createCodePlugin } from "../createCodePlugin";
 
 const THEMES: HighlightOptions["themes"] = ["github-light", "github-dark"];
 
@@ -24,21 +26,6 @@ const highlight = (
 const isCached = (plugin: CodeHighlighterPlugin, code: string) =>
   plugin.highlight({ code, language: "typescript", themes: THEMES }) !== null;
 
-/** Real plugin that also exposes every result object its own cache retains. */
-const createSpiedPlugin = () => {
-  const retained: HighlightResult[] = [];
-  const inner = createCodePlugin();
-  const plugin: CodeHighlighterPlugin = {
-    ...inner,
-    highlight: (options, callback) =>
-      inner.highlight(options, (result) => {
-        retained.push(result);
-        callback?.(result);
-      }),
-  };
-  return { plugin, retained };
-};
-
 const SAMPLES: [string, string][] = [
   ["ts", "const a = `x\n${b}`;\n/* open\ncomment"],
   ["python", 'def f():\n    """doc\n    text"""\n    return 1\n'],
@@ -52,7 +39,7 @@ const SAMPLES: [string, string][] = [
 ];
 const ALTERNATE: HighlightOptions["themes"] = ["vitesse-light", "vitesse-dark"];
 
-describe("createBoundedCodePlugin", () => {
+describe("createCodePlugin", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -60,11 +47,11 @@ describe("createBoundedCodePlugin", () => {
   it.each(SAMPLES)(
     "matches the stock plugin for %s",
     async (lang, code) => {
-      // Shiki stops coloring a line after 500 ms, with or without this wrapper.
+      // Shiki stops coloring a line after 500 ms, in the stock plugin too.
       // Hold its clock still so a slow machine cannot change either result.
       vi.spyOn(Date, "now").mockReturnValue(Date.now());
-      const stock = createCodePlugin();
-      const bounded = createBoundedCodePlugin(createCodePlugin());
+      const stock = createStockPlugin();
+      const bounded = createCodePlugin();
       const step = Math.max(7, Math.ceil(code.length / 12));
       for (let end = 0; end < code.length + step; end += step) {
         const prefix = code.slice(0, end);
@@ -79,20 +66,8 @@ describe("createBoundedCodePlugin", () => {
     60_000,
   );
 
-  it("releases the tokens held by the package cache", async () => {
-    const { plugin: inner, retained } = createSpiedPlugin();
-    const plugin = createBoundedCodePlugin(inner);
-    const results = [];
-    for (const code of ["let a", "let a = 1", "let a = 1;\nlet b"]) {
-      results.push(await highlight(plugin, code));
-    }
-    expect(retained).toHaveLength(3);
-    expect(retained.every((result) => !result.tokens)).toBe(true);
-    expect(results.map((result) => result.tokens.length)).toEqual([1, 1, 2]);
-  });
-
   it("drops earlier versions of a growing block and keeps other blocks", async () => {
-    const plugin = createBoundedCodePlugin(createCodePlugin());
+    const plugin = createCodePlugin();
     await highlight(plugin, "other()", "typescript");
     await highlight(plugin, "let a", "typescript");
     await highlight(plugin, "let a = 1", "typescript");
@@ -102,14 +77,14 @@ describe("createBoundedCodePlugin", () => {
   });
 
   it("highlights a dropped version again when it is shown again", async () => {
-    const plugin = createBoundedCodePlugin(createCodePlugin());
+    const plugin = createCodePlugin();
     const first = await highlight(plugin, "let a");
     await highlight(plugin, "let a = 1");
     expect(await highlight(plugin, "let a")).toEqual(first);
   });
 
   it("evicts the least recently used block past the size limit", async () => {
-    const plugin = createBoundedCodePlugin(createCodePlugin(), 100);
+    const plugin = createCodePlugin(100);
     await highlight(plugin, "a()", "typescript");
     await highlight(plugin, "b()", "typescript");
     expect(isCached(plugin, "a()")).toBe(true);
@@ -120,13 +95,13 @@ describe("createBoundedCodePlugin", () => {
   });
 
   it("keeps the newest block even when it exceeds the limit alone", async () => {
-    const plugin = createBoundedCodePlugin(createCodePlugin(), 1);
+    const plugin = createCodePlugin(1);
     await highlight(plugin, "let big = 1", "typescript");
     expect(isCached(plugin, "let big = 1")).toBe(true);
   });
 
   it("does not mix up blocks that differ only in the middle", async () => {
-    const plugin = createBoundedCodePlugin(createCodePlugin());
+    const plugin = createCodePlugin();
     const block = (middle: string) =>
       `${"a".repeat(120)}\n${middle}\n${"z".repeat(120)}`;
     const text = async (code: string) =>
@@ -138,8 +113,8 @@ describe("createBoundedCodePlugin", () => {
   });
 
   it("never mixes up code, languages or themes", async () => {
-    const plugin = createBoundedCodePlugin(createCodePlugin());
-    const stock = createCodePlugin();
+    const plugin = createCodePlugin();
+    const stock = createStockPlugin();
     const requests: [string, string, HighlightOptions["themes"]][] = [];
     for (const code of ["let a = 1", "let a = 1 ", 'ts"]let a', "\0let a"]) {
       for (const language of ["ts", "python", "text", "unknown"]) {
@@ -159,70 +134,60 @@ describe("createBoundedCodePlugin", () => {
   });
 
   it("tells custom themes with the same name apart", async () => {
-    const seen: unknown[] = [];
-    const plugin = createBoundedCodePlugin({
-      ...createCodePlugin(),
-      highlight: ({ themes }) => {
-        seen.push(themes[0]);
-        return null;
-      },
-    });
-    const theme = (fg: string) => ({ name: "mine", fg }) as never;
-    void highlight(plugin, "a", "ts", [theme("red"), "github-dark"]);
-    void highlight(plugin, "a", "ts", [theme("blue"), "github-dark"]);
-    expect(seen).toHaveLength(2);
+    const plugin = createCodePlugin();
+    const themes = (color: string): HighlightOptions["themes"] => [
+      { name: "mine", type: "light", fg: color, bg: "#ffffff" } as never,
+      "github-dark",
+    ];
+    const colorOf = async (color: string) =>
+      JSON.stringify(await highlight(plugin, "a", "ts", themes(color)));
+    expect(await colorOf("#ff0000")).toContain("#ff0000");
+    expect((await colorOf("#0000ff")).toLowerCase()).not.toContain("#ff0000");
   });
 
-  describe("when the package behaves differently", () => {
-    const stock = createCodePlugin();
-    const copy = (result: HighlightResult) => ({ ...result });
-    const variants: Record<string, CodeHighlighterPlugin["highlight"]> = {
-      "hands out copies": (options, callback) => {
-        const ready = stock.highlight(options, (r) => callback?.(copy(r)));
-        return ready && copy(ready);
-      },
-      "drops the last line": (options, callback) => {
-        const trim = (r: HighlightResult) => {
-          if (r.tokens.length > 1) r.tokens.pop();
-          return r;
-        };
-        const ready = stock.highlight(options, (r) => callback?.(trim(r)));
-        return ready;
-      },
-      "answers synchronously": (options) => ({
-        tokens: [[{ content: options.code, offset: 0 }]],
-      }),
-    };
-
-    it.each(Object.keys(variants))(
-      "falls back to the package when it %s",
-      async (name) => {
-        const calls: string[] = [];
-        const results: HighlightResult[] = [];
-        const inner: CodeHighlighterPlugin = {
-          ...stock,
-          highlight: (options, callback) => {
-            calls.push(options.code);
-            const ready = variants[name](options, (result) => {
-              results.push(result);
-              callback?.(result);
-            });
-            if (ready) results.push(ready);
-            return ready;
-          },
-        };
-        const plugin = createBoundedCodePlugin(inner);
-        const text = async (code: string) =>
-          (await highlight(plugin, code, "text")).tokens
-            .map((line) => line.map((token) => token.content).join(""))
-            .join("\n");
-        expect(await text(`first ${name}`)).toBe(`first ${name}`);
-        calls.length = 0;
-        expect(await text(`second ${name}`)).toBe(`second ${name}`);
-        // From now on requests reach the package untouched, exactly once.
-        expect(calls).toEqual([`second ${name}`]);
-        expect(results.every((result) => result.tokens)).toBe(true);
-      },
+  it("recognizes the same languages as the stock plugin", () => {
+    const plugin = createCodePlugin();
+    const stock = createStockPlugin();
+    const names = [
+      ...stock.getSupportedLanguages(),
+      ...[" TypeScript ", "ts", "py", "sh", "yml", "c++", "C#", "md"],
+      ...["text", "plaintext", "ansi", "nope", "", "constructor", "__proto__"],
+    ] as HighlightOptions["language"][];
+    for (const name of names) {
+      expect([name, plugin.supportsLanguage(name)]).toEqual([
+        name,
+        stock.supportsLanguage(name),
+      ]);
+    }
+    expect(plugin.getSupportedLanguages()).toEqual(
+      stock.getSupportedLanguages(),
     );
+    expect(plugin.getThemes()).toEqual(stock.getThemes());
+  });
+
+  it("reports a failed highlight without calling back", async () => {
+    const error = vi.spyOn(console, "error").mockReturnValue();
+    const callback = vi.fn();
+    const themes = ["no-such-theme", "github-dark"] as never;
+    createCodePlugin().highlight(
+      { code: "a", language: "typescript", themes },
+      callback,
+    );
+    await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  // The output checks above compare against the shiki that @streamdown/code
+  // uses. If an upgrade moves one of the two, bump the pinned shiki to match.
+  it("uses the same shiki version as @streamdown/code", () => {
+    const versionIn = (modules: string) =>
+      JSON.parse(readFileSync(path.join(modules, "shiki/package.json"), "utf8"))
+        .version;
+    const own = path.resolve("node_modules");
+    const stock = path.resolve(
+      realpathSync(path.join(own, "@streamdown/code")),
+      "../..",
+    );
+    expect(versionIn(own)).toBe(versionIn(stock));
   });
 });

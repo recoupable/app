@@ -4,13 +4,12 @@ import { cn } from "@/lib/utils";
 import { type ComponentProps, memo } from "react";
 import { Streamdown } from "streamdown";
 import { cjk } from "@streamdown/cjk";
-import { code as streamdownCode } from "@streamdown/code";
 import { math } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
-import { createBoundedCodePlugin } from "@/lib/markdown/createBoundedCodePlugin";
+import { createCodePlugin } from "@/lib/markdown/createCodePlugin";
 
-// The stock plugin never frees the tokens of superseded streaming versions.
-const code = createBoundedCodePlugin(streamdownCode);
+// The @streamdown/code plugin never frees superseded streaming versions.
+const code = createCodePlugin();
 // v1 bundled Shiki, KaTeX, Mermaid and CJK-friendly parsing; v2 ships them as
 // plugins. Without them code blocks lose highlighting, math and diagrams
 // render as text, and CJK emphasis parses wrong.
