@@ -32,6 +32,20 @@ export default function OAuthConsentSession({
     () => createConsentClient(issuer, interaction),
     [issuer, interaction],
   );
+  const [destination, setDestination] = useState("this app");
+  useEffect(() => {
+    if (!ready || authenticated) return;
+    const abort = new AbortController();
+    void client
+      .destination(abort.signal)
+      .then((label) => {
+        if (!abort.signal.aborted) setDestination(label);
+      })
+      .catch(() => {
+        // An unavailable label must never block sign-in.
+      });
+    return () => abort.abort();
+  }, [ready, authenticated, client]);
   const [loaded, setLoaded] = useState<{
     userId: string;
     issuer: string;
@@ -189,9 +203,7 @@ export default function OAuthConsentSession({
         ) : !authenticated ? (
           <>
             <p className="mx-auto mb-5 text-pretty text-center text-sm leading-5 text-muted-foreground">
-              Sign in to connect your Recoup account to the app you’re using.
-              Next, you’ll see what it can do and decide whether to allow
-              access.
+              Connect your Recoup account to {destination}.
             </p>
             <Button
               onClick={() => startLogin(false)}

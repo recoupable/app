@@ -26,7 +26,11 @@ const { auth, load, decide } = vi.hoisted(() => ({
 }));
 vi.mock("@privy-io/react-auth", () => ({ usePrivy: () => auth }));
 vi.mock("@/lib/oauth/createConsentClient", () => ({
-  createConsentClient: () => ({ load, decide }),
+  createConsentClient: () => ({
+    load,
+    decide,
+    destination: async () => "this app",
+  }),
 }));
 vi.mock("@/lib/accounts/ensureAccount", () => ({ ensureAccount: vi.fn() }));
 const details = {

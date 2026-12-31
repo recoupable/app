@@ -15,12 +15,14 @@ vi.mock("@privy-io/react-auth", () => ({ usePrivy: () => auth }));
 
 afterEach(() => {
   cleanup();
+  auth.authenticated = false;
   vi.unstubAllGlobals();
 });
 
 it("creates an account at the issuer and resumes the same request without approving it", async () => {
   const request = vi
     .fn()
+    .mockResolvedValueOnce(Response.json({ destination: "ChatGPT" }))
     .mockResolvedValueOnce(
       Response.json({ data: { account_id: "new-account" } }),
     )
@@ -43,6 +45,13 @@ it("creates an account at the issuer and resumes the same request without approv
     interaction: "original",
   };
   const view = render(<OAuthConsent {...props} />);
+  await screen.findByText("Connect your Recoup account to ChatGPT.");
+  expect(request).toHaveBeenCalledWith(
+    "https://api.example/api/oauth/interaction/original?display=destination",
+    expect.objectContaining({ credentials: "include", redirect: "error" }),
+  );
+  expect(request.mock.calls[0][1].headers).toBeUndefined();
+  request.mockClear();
   fireEvent.click(screen.getByRole("button", { name: "Create account" }));
   expect(request).not.toHaveBeenCalled();
   auth.authenticated = true;
@@ -63,4 +72,16 @@ it("creates an account at the issuer and resumes the same request without approv
     "https://api.example/api/oauth/interaction/original",
     expect.objectContaining({ method: "GET" }),
   );
+});
+
+it("keeps the generic sign-in prompt when the destination is unknown", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(Response.json({ destination: "Fake app" })),
+  );
+  render(
+    <OAuthConsent issuer="https://api.example/api/oauth" interaction="other" />,
+  );
+  await screen.findByText("Connect your Recoup account to this app.");
+  expect(screen.getByRole("button", { name: "Sign in" })).toBeDefined();
 });

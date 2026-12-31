@@ -55,6 +55,17 @@ export function createConsentClient(issuer: string, interaction: string) {
     return response.json();
   };
   return {
+    async destination(signal: AbortSignal) {
+      const response = await fetch(endpoint + "?display=destination", {
+        credentials: "include",
+        cache: "no-store",
+        redirect: "error",
+        signal,
+      });
+      return response.ok && (await response.json())?.destination === "ChatGPT"
+        ? "ChatGPT"
+        : "this app";
+    },
     async load(token: string, signal?: AbortSignal) {
       return metadataSchema.parse(await request(token, undefined, signal));
     },
