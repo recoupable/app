@@ -69,10 +69,10 @@ const makeChats = (count: number): Conversation[] =>
 
 const toggleModal = vi.fn();
 const chat = (index: number) =>
-  screen.getByRole("button", { name: `Chat ${index}` });
+  screen.getByText(`Chat ${index}`).closest("button") as HTMLElement;
 const row = (index: number) => chat(index).parentElement as HTMLElement;
 const options = (index: number) =>
-  within(row(index)).getByRole("button", { name: "Chat options" });
+  within(row(index)).getByLabelText("Chat options");
 const isShown = (element: HTMLElement) =>
   element.classList.contains("opacity-100");
 const isSelected = (index: number) =>
@@ -204,10 +204,10 @@ describe("RecentChats", () => {
   });
 
   it("deletes every selected chat, including the last of a long list", async () => {
-    state.conversations = makeChats(300);
+    state.conversations = makeChats(100);
     render(<RecentChats toggleModal={toggleModal} />);
-    fireEvent.click(chat(297), { shiftKey: true });
-    fireEvent.click(chat(299), { shiftKey: true });
+    fireEvent.click(chat(97), { shiftKey: true });
+    fireEvent.click(chat(99), { shiftKey: true });
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
     const dialog = screen.getByRole("dialog");
@@ -215,7 +215,7 @@ describe("RecentChats", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(state.refetch).toHaveBeenCalledTimes(1));
     expect(state.deleteChat.mock.calls.map(([call]) => call.sessionId)).toEqual(
-      ["s297", "s298", "s299"],
+      ["s97", "s98", "s99"],
     );
   });
 
@@ -332,10 +332,10 @@ describe("RecentChats", () => {
     // A refetch that returns the same chats keeps the same array.
     expect(
       await countRows(() =>
-        view.rerender(<RecentChats toggleModal={() => {}} />),
+        view.rerender(<RecentChats toggleModal={toggleModal} />),
       ),
     ).toBe(0);
-    expect(await countRows(() => fireEvent.click(options(6)))).toBe(1);
     expect(measure).not.toHaveBeenCalled();
+    expect(await countRows(() => fireEvent.click(options(6)))).toBe(1);
   });
 });

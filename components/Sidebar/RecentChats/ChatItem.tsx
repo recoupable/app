@@ -1,17 +1,16 @@
 import {
   memo,
-  useCallback,
-  useEffect,
   useState,
-  type MouseEvent,
+  useEffect,
   type RefObject,
+  type MouseEvent,
 } from "react";
 import { MoreHorizontal, Pencil, Trash2, Check } from "lucide-react";
 import type { Conversation } from "@/types/Chat";
 import { cn } from "@/lib/utils";
+import useCreateChat from "@/hooks/useCreateChat";
 import { getChatDisplayInfo } from "@/lib/chat/getChatDisplayInfo";
 import { getChatRoomId } from "@/lib/chat/getChatRoomId";
-import OptimisticChatCreator from "./OptimisticChatCreator";
 
 type ChatItemProps = {
   chatRoom: Conversation;
@@ -21,10 +20,10 @@ type ChatItemProps = {
   isSelected?: boolean;
   isSelectionMode?: boolean;
   menuRef: RefObject<HTMLDivElement | null> | null;
-  registerButton: (roomId: string, element: HTMLButtonElement | null) => void;
+  setButtonRef: (chatId: string, element: HTMLButtonElement | null) => void;
   onChatClick: (chatRoom: Conversation) => void;
-  onSelect: (roomId: string, isShiftKey: boolean) => void;
-  onMenuToggle: (roomId: string) => void;
+  onSelect: (chatId: string, isShiftKey: boolean) => void;
+  onMenuToggle: (chatId: string) => void;
   onOpenModal: (type: "rename" | "delete", chatRoom: Conversation) => void;
 };
 
@@ -36,15 +35,14 @@ const ChatItem = ({
   isSelected = false,
   isSelectionMode = false,
   menuRef,
-  registerButton,
+  setButtonRef,
   onChatClick,
   onSelect,
   onMenuToggle,
   onOpenModal,
 }: ChatItemProps) => {
   const roomId = getChatRoomId(chatRoom);
-  // Kept in the row so a pointer moving over the list renders only the rows it
-  // enters and leaves.
+  // Kept in the row so hovering re-renders only the rows entered and left.
   const [isHovered, setIsHovered] = useState(false);
   const [displayName, setDisplayName] = useState(
     getChatDisplayInfo(chatRoom).displayName,
@@ -69,10 +67,11 @@ const ChatItem = ({
       );
     });
 
-  const buttonRef = useCallback(
-    (element: HTMLButtonElement | null) => registerButton(roomId, element),
-    [registerButton, roomId],
-  );
+  useCreateChat({
+    isOptimisticChatItem,
+    chatRoom,
+    setDisplayName,
+  });
 
   const handleClick = (event: MouseEvent) => {
     if (event.shiftKey || isSelectionMode) {
@@ -99,12 +98,6 @@ const ChatItem = ({
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      {isOptimisticChatItem && (
-        <OptimisticChatCreator
-          chatRoom={chatRoom}
-          setDisplayName={setDisplayName}
-        />
-      )}
       {isSelectionMode && (
         <button
           type="button"
@@ -140,7 +133,7 @@ const ChatItem = ({
 
       {!isSelectionMode && (
         <button
-          ref={buttonRef}
+          ref={(element) => setButtonRef(roomId, element)}
           className={cn(
             `shrink-0 p-1 text-muted-foreground hover:text-foreground dark:hover:text-muted-foreground transition-colors duration-150 cursor-pointer ${
               showOptions ? "opacity-100" : "opacity-0"

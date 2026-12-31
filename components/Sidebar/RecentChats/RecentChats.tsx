@@ -20,7 +20,7 @@ const RecentChats = ({ toggleModal }: { toggleModal: () => void }) => {
     selectedChatIds,
     isSelectionMode,
     menuRef,
-    registerButton,
+    setButtonRef,
     isRenameModalOpen,
     isDeleteModalOpen,
     modalState,
@@ -67,7 +67,7 @@ const RecentChats = ({ toggleModal }: { toggleModal: () => void }) => {
                 selectedChatIds={selectedChatIds}
                 isSelectionMode={isSelectionMode}
                 menuRef={menuRef}
-                registerButton={registerButton}
+                setButtonRef={setButtonRef}
                 handleChatClick={handleChatClick}
                 handleChatSelection={handleChatSelection}
                 toggleMenu={toggleMenu}

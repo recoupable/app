@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useState, useRef, useEffect } from "react";
 import { useParams } from "next/navigation";
 import useClickChat from "@/hooks/useClickChat";
 import { useConversationsProvider } from "@/providers/ConversationsProvider";
@@ -57,20 +51,12 @@ export const useRecentChats = ({ toggleModal }: UseRecentChatsParams) => {
   const [selectedChatIds, setSelectedChatIds] = useState<Set<string>>(
     new Set(),
   );
-  const lastClickedIdRef = useRef<string | null>(null);
-
-  // Row callbacks read the newest values from here, so they keep one identity
-  // and memoised rows are not re-rendered when the list or its parent changes.
-  // A layout effect, so a click right after a change never sees the old list.
-  const latestRef = useRef({ conversations, handleClick, toggleModal });
-  useLayoutEffect(() => {
-    latestRef.current = { conversations, handleClick, toggleModal };
-  }, [conversations, handleClick, toggleModal]);
+  const [lastClickedId, setLastClickedId] = useState<string | null>(null);
 
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  const registerButton = useCallback(
+  const setButtonRef = useCallback(
     (roomId: string, element: HTMLButtonElement | null) => {
       buttonRefs.current[roomId] = element;
     },
@@ -111,9 +97,6 @@ export const useRecentChats = ({ toggleModal }: UseRecentChatsParams) => {
 
   const handleChatSelection = useCallback(
     (chatId: string, isShiftKey: boolean) => {
-      const { conversations } = latestRef.current;
-      const lastClickedId = lastClickedIdRef.current;
-
       setSelectedChatIds((prev) => {
         const newSelection = new Set(prev);
 
@@ -139,9 +122,9 @@ export const useRecentChats = ({ toggleModal }: UseRecentChatsParams) => {
         return newSelection;
       });
 
-      lastClickedIdRef.current = chatId;
+      setLastClickedId(chatId);
     },
-    [],
+    [conversations, lastClickedId],
   );
 
   const handleBulkDelete = () => {
@@ -163,10 +146,12 @@ export const useRecentChats = ({ toggleModal }: UseRecentChatsParams) => {
 
   const clearSelection = () => setSelectedChatIds(new Set());
 
-  const handleChatClick = useCallback((chatRoom: Conversation) => {
-    const { handleClick, toggleModal } = latestRef.current;
-    handleClick(chatRoom, toggleModal);
-  }, []);
+  const handleChatClick = useCallback(
+    (chatRoom: Conversation) => {
+      handleClick(chatRoom, toggleModal);
+    },
+    [handleClick, toggleModal],
+  );
 
   const toggleMenu = useCallback((roomId: string) => {
     setOpenMenuId((current) => (current === roomId ? null : roomId));
@@ -186,7 +171,7 @@ export const useRecentChats = ({ toggleModal }: UseRecentChatsParams) => {
     selectedChatIds,
     isSelectionMode,
     menuRef,
-    registerButton,
+    setButtonRef,
     isRenameModalOpen,
     isDeleteModalOpen,
     modalState,
