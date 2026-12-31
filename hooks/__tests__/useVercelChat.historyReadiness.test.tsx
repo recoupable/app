@@ -484,8 +484,8 @@ it("settles successful empty history before dispatching resume", async () => {
       1,
     ),
   );
+  await waitFor(() => expect(harness.current().status).toBe("ready"));
   expect(harness.current().messages).toEqual([]);
-  expect(harness.current().status).toBe("ready");
 });
 
 it("does not treat a failed history load as resume readiness", async () => {

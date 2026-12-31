@@ -47,20 +47,21 @@ describe("in a browser", () => {
     vi.stubGlobal("cancelAnimationFrame", vi.fn());
   });
 
-  /** Reads everything; each chunk costs 1 ms of main-thread time. */
-  const replay = (total: number) => {
+  /** Reads everything; each chunk costs `cost` ms of main-thread time. */
+  const consume = (source: AsyncGenerator<number>, cost = 0) => {
     const received: number[] = [];
     const done = (async () => {
-      const reader = iteratorToPacedStream(count(total)).getReader();
+      const reader = iteratorToPacedStream(source).getReader();
       for (;;) {
         const { done, value } = await reader.read();
         if (done) return;
         received.push(value);
-        clock++;
+        clock += cost;
       }
     })();
     return { received, done };
   };
+  const replay = (total: number) => consume(count(total), 1);
   const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
   it("waits for a painted frame after each small slice of work", async () => {
@@ -101,6 +102,86 @@ describe("in a browser", () => {
     await done;
     expect(received).toEqual(Array.from({ length: 40 }, (_, i) => i));
   });
+
+  it("does not count waiting for the source as work", async () => {
+    let send!: () => void;
+    const wait = () => new Promise<void>((resolve) => (send = resolve));
+    const { received, done } = consume(
+      (async function* () {
+        await wait();
+        yield 0;
+        await wait();
+        yield 1;
+      })(),
+    );
+    await settle();
+    clock += 5;
+    send();
+    await settle();
+    expect(received).toEqual([0]);
+    clock += 5;
+    send();
+    await done;
+    expect(received).toEqual([0, 1]);
+    expect(frames).toHaveLength(0);
+  });
+
+  it("still counts work spread over chunks that arrive with short waits", async () => {
+    const { received, done } = consume(
+      (async function* () {
+        for (let index = 0; index < 6; index++) {
+          await settle();
+          yield index;
+        }
+      })(),
+      1,
+    );
+    await vi.waitFor(() => expect(frames).toHaveLength(1));
+    const held = received.length;
+    expect(held).toBeLessThan(6);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(received).toHaveLength(held);
+    let finished = false;
+    void done.then(() => (finished = true));
+    while (!finished) {
+      frames.shift()?.();
+      await settle();
+    }
+    expect(received).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it.each(["abort", "cancel"])(
+    "drops the frame it was waiting for on %s",
+    async (how) => {
+      const reason = new Error("stopped");
+      const stop = new AbortController();
+      const added = vi.spyOn(page, "addEventListener");
+      const removed = vi.spyOn(page, "removeEventListener");
+      const reader = iteratorToPacedStream(count(40), stop.signal).getReader();
+      const received: number[] = [];
+      let failure: unknown;
+      const reading = (async () => {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) return;
+          received.push(value);
+          clock++;
+        }
+      })().catch((error) => (failure = error));
+      await settle();
+      expect(frames).toHaveLength(1);
+      const delivered = received.length;
+      if (how === "abort") stop.abort(reason);
+      else await reader.cancel();
+      await reading;
+      expect(failure).toBe(how === "abort" ? reason : undefined);
+      await settle();
+      expect(received).toHaveLength(delivered);
+      expect(cancelAnimationFrame).toHaveBeenCalledOnce();
+      expect(frames).toHaveLength(1);
+      expect(removed.mock.calls).toEqual(added.mock.calls);
+    },
+  );
 
   it("does not pause while there is still work time left", async () => {
     const received = await readAll(iteratorToPacedStream(count(400)));
@@ -150,6 +231,28 @@ it("errors with the abort reason and closes the source", async () => {
   await expect(reader.read()).rejects.toBe(reason);
   await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
 });
+
+it.each(["abort", "cancel"])(
+  "handles a source that fails to close after %s",
+  async (how) => {
+    const failure = new Error("could not close");
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    const stop = new AbortController();
+    const source = count(100, () => {
+      throw failure;
+    });
+    const reader = iteratorToPacedStream(source, stop.signal).getReader();
+    await reader.read();
+    if (how === "abort") {
+      stop.abort("stopped");
+      await expect(reader.read()).rejects.toBe("stopped");
+    } else await expect(reader.cancel()).rejects.toBe(failure);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+  },
+);
 
 it("closes the source and stops listening when the reader cancels", async () => {
   const closed = vi.fn();

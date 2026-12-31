@@ -63,6 +63,22 @@ it("replays a buffered answer in order without a clamped timer per chunk", async
   expect(timers).not.toHaveBeenCalled();
 });
 
+it("ends a one-chunk replay without waiting for a frame, even after a slow response", async () => {
+  // No frame is ever delivered, so a stream held for one would never end.
+  const frame = vi.fn(() => 1);
+  vi.stubGlobal("requestAnimationFrame", frame);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return new Response(`data: ${JSON.stringify({ type: "finish" })}\n\n`);
+    }),
+  );
+  const stream = await transport().reconnectToStream({ chatId: "chat" });
+  expect(await readAll(stream!)).toEqual([{ type: "finish" }]);
+  expect(frame).not.toHaveBeenCalled();
+});
+
 it.each([0.1, 0.5, 0.9])(
   "resumes a replay dropped at %s from the exact chunk index",
   async (fraction) => {
