@@ -6,6 +6,8 @@ import { useUserProvider } from "@/providers/UserProvder";
 import type { ArtistRecord } from "@/types/Artist";
 import { getSessionById } from "@/lib/sessions/getSessionById";
 
+const ROSTER_RETRY_MS = 30_000;
+
 interface UseArtistFromChatParams {
   sessionId?: string;
 }
@@ -25,7 +27,7 @@ export function useArtistFromChat({ sessionId }: UseArtistFromChatParams) {
   const { getAccessToken } = usePrivy();
   const { userData } = useUserProvider();
   const userId = userData?.id;
-  const { selectedArtist, artists, setSelectedArtist, getArtists } =
+  const { selectedArtist, artists, isError, setSelectedArtist, getArtists } =
     useArtistProvider();
 
   const { data: sessionData } = useQuery({
@@ -63,7 +65,8 @@ export function useArtistFromChat({ sessionId }: UseArtistFromChatParams) {
       return;
     }
 
-    getArtists(artistAccountId);
+    // A failure is already exposed as `isError`.
+    getArtists(artistAccountId).catch(() => undefined);
   }, [
     sessionData,
     artistAccountId,
@@ -72,4 +75,19 @@ export function useArtistFromChat({ sessionId }: UseArtistFromChatParams) {
     setSelectedArtist,
     getArtists,
   ]);
+
+  // Without the roster the chat has no artist context, and a tab that stays
+  // focused gets no other refetch, so keep retrying slowly until it loads.
+  const needsRoster =
+    isError &&
+    !!artistAccountId &&
+    selectedArtist?.account_id !== artistAccountId;
+
+  useEffect(() => {
+    if (!needsRoster) return;
+    const timer = setInterval(() => {
+      getArtists(artistAccountId).catch(() => undefined);
+    }, ROSTER_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [needsRoster, artistAccountId, getArtists]);
 }

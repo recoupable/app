@@ -6,6 +6,12 @@ import { usePrivy } from "@privy-io/react-auth";
 import { fetchArtists } from "@/lib/artists/fetchArtists";
 import type { ArtistRecord } from "@/types/Artist";
 
+/**
+ * Stable while there is no data. A new array per render would rerun every
+ * effect that depends on `artists`, and one of them refetches the roster.
+ */
+const EMPTY_ROSTER: ArtistRecord[] = [];
+
 interface UseArtistsRosterInput {
   /** Account id of the signed-in user. Roster only fetches when present. */
   userId: string | undefined;
@@ -70,7 +76,7 @@ export function useArtistsRoster({
   // let `useNewChatBootstrap` fire with `artistId: undefined` during
   // the user-data-loading window.
   const {
-    data: artists = [],
+    data: artists = EMPTY_ROSTER,
     isPending,
     isError,
   } = useQuery({
