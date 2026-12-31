@@ -8,6 +8,8 @@ import {
   type ConsentMetadata,
 } from "@/lib/oauth/createConsentClient";
 
+const consentActionClass = "bg-[#0565bb] text-white hover:bg-[#07569c]";
+
 export default function OAuthConsentSession({
   issuer,
   interaction,
@@ -106,11 +108,8 @@ export default function OAuthConsentSession({
       className="mx-auto w-full max-w-md px-5 pb-10 pt-6 sm:pt-10"
     >
       <div className="overflow-hidden rounded-3xl bg-card shadow-[0_0_0_1px_var(--border),0_12px_40px_var(--surface-shadow)]">
-        <header className="bg-brand-on-lime px-6 py-6 text-white sm:px-7">
-          <LogoIcon
-            className="mb-5 size-7 text-brand-lime"
-            aria-hidden="true"
-          />
+        <header className="bg-linear-to-br from-[#0565bb] to-[#0075a8] px-6 py-6 text-white sm:px-7">
+          <LogoIcon className="mb-5 size-7" aria-hidden="true" />
           <h1
             id="consent-title"
             className="break-words font-heading text-3xl font-medium leading-tight tracking-tight"
@@ -118,18 +117,18 @@ export default function OAuthConsentSession({
             {metadata ? (
               <>
                 Connect{" "}
-                <span className="text-brand-lime">{metadata.clientName}</span>
+                <span className="text-sky-100">{metadata.clientName}</span>
                 <br />
                 to Recoup.
               </>
             ) : (
               <>
-                Connect to <span className="text-brand-lime">Recoup.</span>
+                Connect to <span className="text-sky-100">Recoup.</span>
               </>
             )}
           </h1>
           {authenticated && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-x-2 text-xs text-white/75">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-x-2 text-xs text-white">
               <span className="break-all">
                 {user?.email?.address ?? "Signed in to Recoup"}
               </span>
@@ -141,7 +140,7 @@ export default function OAuthConsentSession({
                   setError("");
                   await logout();
                 }}
-                className="min-h-11 shrink-0 rounded-md px-1 underline decoration-white/30 underline-offset-4 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-lime disabled:opacity-50"
+                className="min-h-11 shrink-0 rounded-md px-1 underline decoration-white/70 underline-offset-4 hover:decoration-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-50"
               >
                 Switch
               </button>
@@ -157,7 +156,10 @@ export default function OAuthConsentSession({
                 Sign in to your existing Recoup account to review this agent’s
                 permissions.
               </p>
-              <Button onClick={() => login()} className="w-full">
+              <Button
+                onClick={() => login()}
+                className={`w-full ${consentActionClass}`}
+              >
                 Sign in to Recoup
               </Button>
             </>
@@ -243,7 +245,7 @@ export default function OAuthConsentSession({
                     <Button
                       disabled={busy}
                       onClick={() => void decide("approve")}
-                      className="h-11 min-w-32 flex-[2] rounded-xl"
+                      className={`h-11 min-w-32 flex-[2] rounded-xl ${consentActionClass}`}
                     >
                       {busy ? "Connecting…" : "Allow access"}
                     </Button>
