@@ -7,7 +7,7 @@ import {
   UITools,
   ChatStatus,
 } from "ai";
-import { Dispatch, SetStateAction, useContext, lazy, Suspense } from "react";
+import { Dispatch, SetStateAction, use, lazy, Suspense } from "react";
 import { cn } from "@/lib/utils";
 import { collapseTodoParts } from "@/lib/chat/collapseTodoParts";
 import ViewingMessage from "./ViewingMessage";
@@ -22,6 +22,7 @@ import CopyButton from "@/components/CopyButton";
 import { VercelChatContext } from "@/providers/VercelChatProvider";
 import SnapshotRenderBoundary from "@/components/IntelligentUI/SnapshotRenderBoundary";
 import { getAnswerText } from "@/lib/intelligent-ui/presentation/getAnswerText";
+import type { ChatSnapshotBinding } from "@/lib/intelligent-ui/chat/createSnapshotConsumer";
 import { isChatIntelligentUIEnabled } from "@/lib/intelligent-ui/chat/isChatIntelligentUIEnabled";
 
 const ChatSnapshot = lazy(
@@ -48,6 +49,12 @@ interface MessagePartsProps {
   /** Injected when rendered outside a VercelChatProvider (onboarding pre-run). */
   status?: ChatStatus;
   reload?: () => void;
+  /**
+   * Whether this message owns the active stream. The conversation passes it
+   * with every other chat value, so the message need not read the chat context.
+   */
+  isOwnStream?: boolean;
+  intelligentUI?: ChatSnapshotBinding;
 }
 
 export function MessageParts({
@@ -56,9 +63,14 @@ export function MessageParts({
   setMode,
   status: statusProp,
   reload: reloadProp,
+  isOwnStream: isOwnStreamProp,
+  intelligentUI: intelligentUIProp,
 }: MessagePartsProps) {
   // Prefer injected props; fall back to the chat context when inside a provider.
-  const ctx = useContext(VercelChatContext);
+  // Reading the context subscribes this message to every keystroke and stream
+  // update, so skip it when the conversation has injected everything.
+  const ctx =
+    isOwnStreamProp === undefined ? use(VercelChatContext) : undefined;
   const status = statusProp ?? ctx?.status;
   const reload = reloadProp ?? ctx?.reload ?? (() => {});
   // `status` is chat-wide. A tool part left mid-run by a stopped earlier turn
@@ -66,13 +78,14 @@ export function MessageParts({
   // owns the stream counts as streaming.
   const messages = ctx?.messages;
   const isOwnStream =
-    status === "streaming" &&
-    (!messages || messages[messages.length - 1]?.id === message.id);
+    isOwnStreamProp ??
+    (status === "streaming" &&
+      (!messages || messages[messages.length - 1]?.id === message.id));
   const parts = collapseTodoParts(message.parts ?? []);
   const lastTextIndex = parts.findLastIndex((part) => part.type === "text");
   const binding =
     message.role === "assistant" && isChatIntelligentUIEnabled()
-      ? ctx?.intelligentUI
+      ? (intelligentUIProp ?? ctx?.intelligentUI)
       : undefined;
   // Resolve once so rendering and copying use the same accepted revision.
   const snapshots = binding

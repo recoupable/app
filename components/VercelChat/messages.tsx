@@ -1,6 +1,7 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useCallback, useLayoutEffect, useRef } from "react";
+import type { UIMessage } from "ai";
 import { SpinnerIcon } from "./icons";
 import { Response } from "@/components/ai-elements/response";
 import {
@@ -38,11 +39,27 @@ interface MessagesProps {
 }
 
 const MessagesComponent = ({ children }: MessagesProps) => {
-  const { messages, status, workspaceStatus } = useVercelChatContext();
+  const { messages, status, workspaceStatus, reload, intelligentUI } =
+    useVercelChatContext();
+  // `reload` is rebuilt on every render and closes over the current messages.
+  // Hand each message one stable callback that always runs the latest version.
+  const latestReload = useRef(reload);
+  useLayoutEffect(() => {
+    latestReload.current = reload;
+  });
+  const retry = useCallback(() => latestReload.current(), []);
   // Until the first reasoning or text chunk lands, the assistant's frame holds
   // the reasoning shell in its final position, so the wait for a provisioning
   // sandbox and the "Thinking..." that follows read as one state (app#2052).
   const last = messages[messages.length - 1];
+  // The SDK writes only to the last message, and the snapshot ledger can change
+  // what a message draws without touching the message. Those always render.
+  const canChangeInPlace = (message: UIMessage) =>
+    message.id === last.id ||
+    (!!intelligentUI &&
+      !!message.parts?.some(
+        (part) => part.type === "data-intelligent-ui-snapshot",
+      ));
   const awaitingFirstAssistantChunk =
     last?.role !== "assistant" ||
     !last.parts?.some((p) => p.type === "reasoning" || p.type === "text");
@@ -58,7 +75,15 @@ const MessagesComponent = ({ children }: MessagesProps) => {
       <ConversationContent className="flex flex-col gap-8 items-center w-full pt-6 pb-16 md:pt-8 md:pb-20">
         {children || null}
         {messages.map((message) => (
-          <Message key={message.id} message={message} />
+          <Message
+            key={message.id}
+            message={message}
+            status={status}
+            reload={retry}
+            isOwnStream={status === "streaming" && message.id === last.id}
+            intelligentUI={intelligentUI}
+            renderToken={canChangeInPlace(message) ? {} : undefined}
+          />
         ))}
 
         {(status === "submitted" || status === "streaming") &&
