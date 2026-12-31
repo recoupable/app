@@ -84,19 +84,3 @@ it("resets song selection when the selected catalog changes", () => {
     JSON.stringify(buildReleaseStreamSeries(release, history).daily),
   );
 });
-
-it("watches the visible release, then the chosen songs", () => {
-  data.watchSongs.mockClear();
-  const { unmount } = render(
-    <ReleaseStreamPanel current={release} data={data} />,
-  );
-  expect(data.watchSongs).toHaveBeenLastCalledWith([
-    "USABC2600001",
-    "USABC2600002",
-  ]);
-  fireEvent.click(screen.getByRole("button", { name: "All tracks" }));
-  fireEvent.click(screen.getByLabelText(/First song/));
-  expect(data.watchSongs).toHaveBeenLastCalledWith(["USABC2600001"]);
-  unmount();
-  expect(data.watchSongs).toHaveBeenLastCalledWith([]);
-});

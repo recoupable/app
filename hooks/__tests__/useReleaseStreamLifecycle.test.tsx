@@ -17,7 +17,7 @@ it("polls a queued collection and stops when saved history is complete", async (
   vi.useFakeTimers();
   vi.spyOn(document, "hidden", "get").mockReturnValue(false);
   source.catalogs.mockResolvedValue([{ id: "a", name: "A" }]);
-  source.history.mockResolvedValue({ catalog_id: "a", recordings: [] });
+  source.history.mockResolvedValue({ catalog_id: "a" });
   source.request
     .mockResolvedValueOnce(tracking("a", "queued"))
     .mockResolvedValue(tracking("a"));
@@ -42,7 +42,7 @@ it("enables only the explicitly selected catalog and reloads saved history", asy
     { id: "a", name: "A" },
     { id: "b", name: "B" },
   ]);
-  source.history.mockResolvedValue({ catalog_id: "a", recordings: [] });
+  source.history.mockResolvedValue({ catalog_id: "a" });
   source.request.mockResolvedValue(tracking("a"));
   const { result } = renderHook(() =>
     useReleaseStreams("workspace", async () => "token"),

@@ -18,6 +18,7 @@ export const tracking = (id: string, status = "complete", collected = 0) => ({
   catalog_id: id,
   tracking: { enabled: true },
   latest_run: {
+    id: "run",
     status,
     finished_at: null,
     coverage: Object.fromEntries(

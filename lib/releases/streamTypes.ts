@@ -11,6 +11,8 @@ const date = z
       parsed.toISOString().slice(0, 10) === value
     );
   }, "Invalid UTC calendar date");
+// Optional so an older API response, or an odd value, still parses.
+const runId = z.string().optional().catch(undefined);
 export const streamRecordingSchema = z.object({
   isrc: z.string(),
   provider_recording_id: z.string().nullable(),
@@ -22,6 +24,7 @@ export const streamRecordingSchema = z.object({
 export const streamHistorySchema = z
   .object({
     catalog_id: z.string(),
+    latest_run: z.object({ id: runId }).nullish().catch(undefined),
     provider: z.literal("luminate"),
     platform: z.literal("all_dsps"),
     territory: z.literal("worldwide"),
@@ -55,6 +58,7 @@ export const streamTrackingSchema = z.object({
   tracking: z.object({ enabled: z.boolean() }).nullable(),
   latest_run: z
     .object({
+      id: runId,
       status: z.string(),
       finished_at: z.string().nullable(),
       coverage: z.unknown().optional(),

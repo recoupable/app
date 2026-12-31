@@ -1,8 +1,7 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { useReleaseStreams } from "@/hooks/useReleaseStreams";
 import { buildReleaseStreamSeries } from "@/lib/releases/buildReleaseStreamSeries";
-import { getStreamReleaseIdentities } from "@/lib/releases/getStreamReleaseIdentities";
 import type { StreamRelease } from "@/lib/releases/catalogStreamTypes";
 import ReleaseStreamControls from "./ReleaseStreamControls";
 import ReleaseStreamRequestStates from "./ReleaseStreamRequestStates";
@@ -23,17 +22,6 @@ export default function ReleaseStreamPanel({ current, data }: Props) {
   );
   const setSelectedIsrc = (isrc: string[]) =>
     setSelection({ catalogId: data.catalogId, isrc });
-  const { watchSongs } = data;
-  useEffect(() => {
-    watchSongs(
-      selectedIsrc.length
-        ? selectedIsrc
-        : getStreamReleaseIdentities(current).identities.flatMap(({ isrc }) =>
-            isrc ? [isrc] : [],
-          ),
-    );
-    return () => watchSongs([]);
-  }, [current, selectedIsrc, watchSongs]);
   const series = useMemo(
     () =>
       data.history

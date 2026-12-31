@@ -8,7 +8,7 @@ it("requires catalog selection when several catalogs exist; selecting never star
     { id: "a", name: "A" },
     { id: "b", name: "B" },
   ]);
-  source.history.mockResolvedValue({ catalog_id: "a", recordings: [] });
+  source.history.mockResolvedValue({ catalog_id: "a" });
   source.request.mockResolvedValue(tracking("a"));
   const { result } = renderHook(() =>
     useReleaseStreams("workspace", async () => "token"),
@@ -32,7 +32,7 @@ it("ignores a previous catalog response after selecting another catalog", async 
       ? new Promise((resolve) => {
           finish = resolve;
         })
-      : Promise.resolve({ catalog_id: "b", recordings: [] }),
+      : Promise.resolve({ catalog_id: "b" }),
   );
   source.request.mockImplementation((path) =>
     Promise.resolve(tracking(path.includes("/a/") ? "a" : "b")),
@@ -45,12 +45,12 @@ it("ignores a previous catalog response after selecting another catalog", async 
   await waitFor(() => expect(finish).toBeDefined());
   act(() => result.current.selectCatalog("b"));
   await waitFor(() => expect(result.current.history?.catalog_id).toBe("b"));
-  await act(async () => finish({ catalog_id: "a", recordings: [] }));
+  await act(async () => finish({ catalog_id: "a" }));
   expect(result.current.history?.catalog_id).toBe("b");
 });
 it("clears displayed history after permission failure on refresh", async () => {
   source.catalogs.mockResolvedValue([{ id: "a", name: "A" }]);
-  source.history.mockResolvedValue({ catalog_id: "a", recordings: [] });
+  source.history.mockResolvedValue({ catalog_id: "a" });
   source.request.mockResolvedValue(tracking("a"));
   const { result } = renderHook(() =>
     useReleaseStreams("workspace", async () => "token"),
@@ -66,7 +66,7 @@ it("clears displayed history after permission failure on refresh", async () => {
 });
 it("reloads saved history for a historical range without enabling collection", async () => {
   source.catalogs.mockResolvedValue([{ id: "a", name: "A" }]);
-  source.history.mockResolvedValue({ catalog_id: "a", recordings: [] });
+  source.history.mockResolvedValue({ catalog_id: "a" });
   source.request.mockResolvedValue(tracking("a"));
   const { result } = renderHook(() =>
     useReleaseStreams("workspace", async () => "token"),

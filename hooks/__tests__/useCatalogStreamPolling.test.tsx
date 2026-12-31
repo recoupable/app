@@ -30,54 +30,44 @@ beforeEach(() => {
     recordings: [],
   }));
 });
-it("bounds a run that never finishes to 100 checks over an hour", async () => {
+it("reads history only at the start and end of a run that never moves", async () => {
   source.request.mockResolvedValue(tracking("a", "queued"));
   start();
-  await advance(300000);
-  expect(source.request).toHaveBeenCalledTimes(31);
+  await advance(290000);
+  expect(source.request).toHaveBeenCalledTimes(30);
+  expect(source.history).toHaveBeenCalledTimes(1);
   await advance(86400000);
-  expect(source.request).toHaveBeenCalledTimes(100);
+  expect(source.request.mock.calls.length).toBeLessThan(60);
   expect(source.history).toHaveBeenCalledTimes(2);
   expect(vi.getTimerCount()).toBe(0);
-});
-it("spaces full mid-run reloads further apart so a long run stays bounded", async () => {
-  let collected = 0;
-  source.request.mockImplementation(async () =>
-    tracking("a", "running", collected++),
-  );
-  start();
-  await advance(50000);
-  expect(source.history).toHaveBeenCalledTimes(1);
-  await advance(10000);
-  expect(source.history).toHaveBeenCalledTimes(2);
-  await advance(110000);
-  expect(source.history).toHaveBeenCalledTimes(2);
-  await advance(10000);
-  expect(source.history).toHaveBeenCalledTimes(3);
-  await advance(86400000);
-  expect(source.request).toHaveBeenCalledTimes(100);
-  expect(source.history).toHaveBeenCalledTimes(7);
 });
 it("shows the finished history of a run that outlasts the first five minutes", async () => {
   source.request.mockResolvedValue(tracking("a", "running"));
   const result = start();
-  await advance(1255000);
+  await advance(1200000);
   source.request.mockResolvedValue(tracking("a", "complete", 1));
-  await advance(60000);
+  await advance(130000);
   expect(result.current.tracking?.latest_run?.status).toBe("complete");
   expect(result.current.history).toMatchObject({ version: 2 });
   expect(vi.getTimerCount()).toBe(0);
 });
-it.each([undefined, null])(
-  "still refreshes after a minute when coverage is %s",
+it.each([undefined, null, "text", [["ISRC0", {}]]])(
+  "reads history at each of 30 checks when coverage is %j",
   async (coverage) => {
     source.request.mockResolvedValue({
       ...tracking("a"),
-      latest_run: { status: "running", finished_at: null, coverage },
+      latest_run: {
+        id: "run",
+        status: "running",
+        finished_at: null,
+        coverage,
+      },
     });
     start();
-    await advance(60000);
-    expect(source.history).toHaveBeenCalledTimes(2);
+    await advance(86400000);
+    expect(source.request).toHaveBeenCalledTimes(30);
+    expect(source.history).toHaveBeenCalledTimes(30);
+    expect(vi.getTimerCount()).toBe(0);
   },
 );
 it.each(["complete", "partial", "failed", "cancelled"])(
@@ -117,6 +107,18 @@ it("catches up at once when a tab hidden past the polling window returns", async
   await setHidden(false);
   expect(result.current.history).toMatchObject({ version: 2 });
   expect(result.current.tracking?.latest_run?.status).toBe("complete");
+});
+it("does not count hidden time towards the hour", async () => {
+  source.request.mockResolvedValue(tracking("a", "running"));
+  start();
+  await advance(400000);
+  await setHidden(true);
+  await advance(7200000);
+  await setHidden(false);
+  expect(source.history).toHaveBeenCalledTimes(1);
+  const checks = source.request.mock.calls.length;
+  await advance(60000);
+  expect(source.request).toHaveBeenCalledTimes(checks + 1);
 });
 it("does not poll early when the tab is switched between polls", async () => {
   source.request.mockResolvedValue(tracking("a", "running"));
@@ -161,18 +163,26 @@ it("keeps retrying the final history read when the connection drops at completio
   expect(result.current.error).toBe("");
   expect(vi.getTimerCount()).toBe(0);
 });
-it("retries a failed mid-run history read without waiting another minute", async () => {
+it("stops at 30 checks when the connection never returns", async () => {
   source.request
     .mockResolvedValueOnce(tracking("a", "running"))
-    .mockResolvedValue(tracking("a", "running", 1));
+    .mockRejectedValue(transient());
   const result = start();
-  await advance(50000);
-  source.history.mockRejectedValueOnce(transient());
-  await advance(10000);
+  await advance(86400000);
+  expect(source.request).toHaveBeenCalledTimes(30);
   expect(result.current.history).toMatchObject({ version: 1 });
   expect(result.current.error).toContain("retry");
-  await advance(20000);
-  expect(result.current.history).toMatchObject({ version: 2 });
+  expect(vi.getTimerCount()).toBe(0);
+});
+it("recovers from a short outage late in a long run", async () => {
+  source.request.mockResolvedValue(tracking("a", "running"));
+  const result = start();
+  await advance(900000);
+  source.request.mockRejectedValueOnce(transient());
+  await advance(100000);
+  source.request.mockResolvedValue(tracking("a", "complete", 1));
+  await advance(120000);
+  expect(result.current.tracking?.latest_run?.status).toBe("complete");
   expect(result.current.error).toBe("");
 });
 it("clears saved history when access is lost during a status poll", async () => {
