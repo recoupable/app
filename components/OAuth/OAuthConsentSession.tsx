@@ -193,7 +193,7 @@ export default function OAuthConsentSession({
             </p>
             <Button
               onClick={() => startLogin(false)}
-              className={`w-full ${consentActionClass}`}
+              className={`${consentActionClass} mx-auto flex h-9 w-36 max-w-full`}
             >
               Sign in
             </Button>
