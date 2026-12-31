@@ -10,14 +10,14 @@ import { useArtistProvider } from "@/providers/ArtistProvider";
 import { useUserProvider } from "@/providers/UserProvder";
 import { useSitesRequest } from "@/hooks/useSitesRequest";
 import { Button } from "@/components/ui/button";
-import type { Site } from "@/lib/sites/schema";
+import type { SiteSummary } from "@/lib/sites/schema";
 export default function SitesIndex() {
   const { selectedOrgId, isInitialized } = useOrganization();
   const { selectedArtist } = useArtistProvider();
   const { userData } = useUserProvider();
   const { ready, authenticated } = usePrivy();
   const request = useSitesRequest();
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ view: "summary" });
   if (selectedOrgId) params.set("organizationId", selectedOrgId);
   if (selectedArtist) params.set("artistId", selectedArtist.account_id);
   const query = useQuery({
@@ -27,7 +27,7 @@ export default function SitesIndex() {
       selectedOrgId,
       selectedArtist?.account_id,
     ],
-    queryFn: () => request<{ sites: Site[] }>(`/api/sites?${params}`),
+    queryFn: () => request<{ sites: SiteSummary[] }>(`/api/sites?${params}`),
     enabled: ready && authenticated && isInitialized,
   });
   return (
@@ -88,8 +88,8 @@ export default function SitesIndex() {
                 <div
                   className="flex aspect-[4/3] items-center justify-center overflow-hidden bg-muted"
                   style={{
-                    background: site.draft?.design.background,
-                    color: site.draft?.design.foreground,
+                    background: site.draft?.design?.background ?? undefined,
+                    color: site.draft?.design?.foreground ?? undefined,
                   }}
                 >
                   {site.assets.find((a) => a.type === "image") ? (
@@ -103,7 +103,7 @@ export default function SitesIndex() {
                     />
                   ) : (
                     <span className="px-8 text-center text-3xl tracking-tight">
-                      {site.draft?.design.headline || site.name}
+                      {site.draft?.design?.headline || site.name}
                     </span>
                   )}
                 </div>

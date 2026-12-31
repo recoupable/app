@@ -14,12 +14,12 @@ import {
   AlertDialogFooter,
   AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
-import type { Site } from "@/lib/sites/schema";
+import type { Site, SiteSummary } from "@/lib/sites/schema";
 export function DeleteSiteButton({
   site,
   onDeleted,
 }: {
-  site: Site;
+  site: Pick<SiteSummary, "id" | "name" | "published">;
   onDeleted?: () => void;
 }) {
   const request = useSitesRequest();
@@ -53,7 +53,7 @@ export function DeleteSiteButton({
         /* Deletion already succeeded. */
       }
       cache.removeQueries({ queryKey: ["site", site.id] });
-      cache.setQueriesData<{ sites: Site[] }>(
+      cache.setQueriesData<{ sites: SiteSummary[] }>(
         { queryKey: ["sites"] },
         (current) =>
           current

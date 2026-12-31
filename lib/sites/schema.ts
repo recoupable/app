@@ -90,6 +90,19 @@ export type Site = {
   created_at: string;
   updated_at: string;
 };
+/** What the sites list shows. A full Site also fits, which an API without the short list returns. */
+export type SiteSummary = Pick<Site, "id" | "name" | "updated_at"> & {
+  assets: Pick<SiteAsset, "url" | "type">[];
+  draft: {
+    design?: {
+      background?: string | null;
+      foreground?: string | null;
+      headline?: string | null;
+    } | null;
+  } | null;
+  /** Read for truthiness only: the short list sends a boolean, a full Site its snapshot. */
+  published: boolean | SiteSnapshot | null;
+};
 
 export const playerThemeSchema = z.object({
   background: z.string().regex(/^#[0-9a-fA-F]{6}$/),
